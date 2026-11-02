@@ -161,7 +161,7 @@ test("a session network failure never starts a direct Apple request", async t =>
 
 test("malformed or negative session responses never authorize Apple requests", async t => {
   const { client } = await modules(); const requests = [];
-  const responses = [null, {}, { authenticated: false }, { authenticated: "true" }, [], "yes"];
+  const responses = [null, {}, { authenticated: false }, { authenticated: "true" }, [], "yes", { authenticated: true, catalogTransport: "unknown" }, { authenticated: true, catalogTransport: null }];
   let current = 0;
   t.mock.method(globalThis, "fetch", async input => { requests.push(input); return json(responses[current++]); });
   for (const value of responses) await assert.rejects(client.searchMusic("artist"), Error, JSON.stringify(value));
@@ -266,6 +266,139 @@ test("a stalled session check times out without trying Apple", { timeout: 1_000 
 test("older Safari abort signals still support session-checked direct search", async t => {
   const { client } = await modules(); const controller = new AbortController();
   Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
-  t.mock.method(globalThis, "fetch", async input => input === "/api/session" ? json({ authenticated: true }) : json({ results: [song] }));
+  t.mock.method(globalThis, "fetch", async input => input === "/api/session" ? json({ authenticated: true, catalogTransport: "browser" }) : json({ results: [song] }));
   assert.equal((await client.searchMusic("artist", controller.signal))[0].id, "apple:123");
+});
+
+const savedTrack = { id: "apple:123", title: song.trackName, artist: song.artistName, album: song.collectionName, url: song.trackViewUrl, seed: 3 };
+
+test("relay search uses only authenticated same-origin API requests", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    requests.push(input);
+    assert.equal(options.cache, "no-store");
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    assert.equal(input, `/api/search?${new URLSearchParams({ q: "백예린 & artist" })}`);
+    return json({ tracks: [savedTrack] });
+  });
+  assert.deepEqual(await client.searchMusic("  백예린 & artist  "), [savedTrack]);
+  assert.deepEqual(requests, ["/api/session", `/api/search?${new URLSearchParams({ q: "백예린 & artist" })}`]);
+});
+
+test("relay lookup uses the app track endpoint and a missing track returns null", async t => {
+  const { client } = await modules(); const requests = []; let missing = false;
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    assert.equal(input, "/api/tracks/apple%3A123");
+    return missing ? new Response("not found", { status: 404 }) : json({ track: savedTrack });
+  });
+  assert.deepEqual(await client.lookupMusic("apple:123"), savedTrack);
+  missing = true;
+  assert.equal(await client.lookupMusic("apple:123"), null);
+  assert.deepEqual(requests, ["/api/session", "/api/tracks/apple%3A123", "/api/session", "/api/tracks/apple%3A123"]);
+});
+
+test("expired login during relay search redirects without a direct Apple fallback", async t => {
+  const { client } = await modules(); const requests = []; const redirects = [];
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { replace(path) { redirects.push(path); } } } });
+  t.after(() => { if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else delete globalThis.window; });
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    return input === "/api/session" ? json({ authenticated: true, catalogTransport: "relay" }) : new Response("sign in", { status: 401 });
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error.status === 401);
+  assert.deepEqual(requests, ["/api/session", "/api/search?q=artist"]);
+  assert.deepEqual(redirects, ["/login"]);
+});
+
+test("structured relay errors preserve catalog diagnostics with safe Korean messages", async t => {
+  const { client, catalog } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    return Response.json({ error: "private upstream error page", code: "APPLE_RATE_LIMITED", upstreamStatus: 429, retryAfterSeconds: 83 }, { status: 503 });
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error instanceof catalog.CatalogError && error.code === "APPLE_RATE_LIMITED" && error.upstreamStatus === 429 && error.retryAfterSeconds === 83 && error.message.includes("잠시") && !error.message.includes("private"));
+  assert.deepEqual(requests, ["/api/session", "/api/search?q=artist"]);
+});
+
+test("relay 403 and 503 failures stay on the server path", async t => {
+  const { client, catalog } = await modules(); const requests = []; let status = 403;
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    return Response.json({ error: "private response", code: status === 403 ? "CATALOG_FORBIDDEN" : undefined, upstreamStatus: status }, { status });
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error instanceof catalog.CatalogError && error.code === "CATALOG_FORBIDDEN" && error.upstreamStatus === 403 && !error.message.includes("private"));
+  status = 503;
+  await assert.rejects(client.lookupMusic("apple:123"), error => error instanceof catalog.CatalogError && error.code === "CATALOG_RELAY_UNAVAILABLE" && error.upstreamStatus === 503);
+  assert.deepEqual(requests, ["/api/session", "/api/search?q=artist", "/api/session", "/api/tracks/apple%3A123"]);
+});
+
+test("malformed relay success and error responses fail closed without Apple requests", async t => {
+  const { client, catalog } = await modules(); const requests = [];
+  const responses = [json(null), json({ tracks: [null] }), json({ tracks: [{ ...savedTrack, seed: "wrong" }] }), new Response("not JSON"), new Response("unavailable", { status: 503 })];
+  let index = 0;
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    return input === "/api/session" ? json({ authenticated: true, catalogTransport: "relay" }) : responses[index++];
+  });
+  for (const response of responses) await assert.rejects(client.searchMusic("artist"), error => error instanceof catalog.CatalogError, String(response.status));
+  assert.equal(requests.length, responses.length * 2);
+  assert.ok(requests.every(input => input === "/api/session" || input === "/api/search?q=artist"));
+});
+
+test("relay lookup rejects a mismatched or malformed successful track", async t => {
+  const { client, catalog } = await modules(); const requests = []; let malformed = false;
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    return json({ track: malformed ? null : { ...savedTrack, id: "apple:999" } });
+  });
+  await assert.rejects(client.lookupMusic("apple:123"), error => error instanceof catalog.CatalogError && error.code === "CATALOG_INVALID_RESPONSE");
+  malformed = true;
+  await assert.rejects(client.lookupMusic("apple:123"), error => error.code === "CATALOG_INVALID_RESPONSE");
+  assert.ok(requests.every(input => input === "/api/session" || input === "/api/tracks/apple%3A123"));
+});
+
+test("a relay network failure never falls back to Apple", async t => {
+  const { client, catalog } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    throw new TypeError("private network detail");
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error instanceof catalog.CatalogError && error.code === "CATALOG_RELAY_UNAVAILABLE" && !error.message.includes("private"));
+  assert.deepEqual(requests, ["/api/session", "/api/search?q=artist"]);
+});
+
+test("relay cancellation preserves custom reasons on older Safari signals", async t => {
+  const { client } = await modules(); const controller = new AbortController(); const reason = new Error("user canceled"); const requests = [];
+  Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    controller.abort(reason); throw reason;
+  });
+  await assert.rejects(client.lookupMusic("apple:123", controller.signal), error => error === reason);
+  assert.deepEqual(requests, ["/api/session", "/api/tracks/apple%3A123"]);
+});
+
+test("one relay timeout includes reading the response body and never tries Apple", { timeout: 1_000 }, async t => {
+  const { client, catalog } = await modules(); const requests = []; const deadlines = [];
+  const originalTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+    deadlines.push(delay);
+    return originalTimeout(callback, delay === 12_000 ? 5 : delay, ...args);
+  });
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true, catalogTransport: "relay" });
+    return { status: 200, ok: true, json: () => new Promise((_resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true })) };
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error instanceof catalog.CatalogError && error.code === "CATALOG_RELAY_TIMEOUT");
+  assert.deepEqual(requests, ["/api/session", "/api/search?q=artist"]);
+  assert.deepEqual(deadlines, [8_000, 12_000]);
 });

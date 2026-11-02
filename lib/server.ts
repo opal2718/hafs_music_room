@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { CatalogError, lookupTrack, searchCatalog } from "./catalog";
+import { catalogRelay } from "./catalog-relay";
 import { hashSessionToken as hash, sessionToken, sessionUser, SessionStoreError, SESSION_COOKIE } from "./session";
 import { DEFAULT_ROOM, type AppNotification, type AppState, type Friend, type FriendRequest, type RoomConfig, type Track, type UserProfile } from "./types";
 
@@ -25,6 +26,13 @@ function db(): D1Database {
 function clientId(): string | null {
   const id = (env as Cloudflare.Env & { GOOGLE_CLIENT_ID?: string }).GOOGLE_CLIENT_ID;
   return id && id.endsWith(".apps.googleusercontent.com") ? id : null;
+}
+function catalogConfig() {
+  return env as Cloudflare.Env & { CATALOG_RELAY_URL?: string; CATALOG_RELAY_SECRET?: string };
+}
+function catalogOptions() {
+  const config = catalogConfig();
+  return { request: catalogRelay(config.CATALOG_RELAY_URL, config.CATALOG_RELAY_SECRET) };
 }
 function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value) as T; } catch { return fallback; } }
 function randomToken(bytes = 32): string { return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b => b.toString(16).padStart(2, "0")).join(""); }
@@ -172,13 +180,16 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     if (request.method === "GET") {
       if (route === "bootstrap") return await bootstrap(request);
       const user = await requireUser(request);
-      if (route === "session") return response({ authenticated: true });
-      if (route === "search") return response({ tracks: await searchCatalog(url.searchParams.get("q") ?? "") });
+      if (route === "session") {
+        const config = catalogConfig();
+        return response({ authenticated: true, catalogTransport: config.CATALOG_RELAY_URL && config.CATALOG_RELAY_SECRET ? "relay" : "browser" });
+      }
+      if (route === "search") return response({ tracks: await searchCatalog(url.searchParams.get("q") ?? "", catalogOptions()) });
       if (path[0] === "tracks") {
         let id = path[1];
         try { id = decodeURIComponent(id ?? ""); } catch { throw new ApiError("올바른 곡 ID를 확인해 주세요."); }
         if (path.length !== 2 || !id || !/^apple:\d{1,20}$/.test(id)) throw new ApiError("올바른 곡 ID를 확인해 주세요.");
-        const track = await lookupTrack(id);
+        const track = await lookupTrack(id, catalogOptions());
         if (!track) throw new ApiError("이 곡을 찾을 수 없어요. 제공이 중단되었을 수 있어요.", 404);
         return response({ track });
       }

@@ -88,8 +88,9 @@ test("session database outages fail closed with a retryable status", async () =>
 test("signed-out catalog and app API calls return JSON 401, not a page or Apple fallback", async () => {
   const envUrl = dataModule('export const env = { GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com" };');
   const catalogUrl = dataModule('export class CatalogError extends Error {} export async function lookupTrack() { throw new Error("catalog must not run"); } export async function searchCatalog() { throw new Error("catalog must not run"); }');
+  const relayUrl = dataModule('export function catalogRelay() { throw new Error("relay must not run before login"); }');
   const typesUrl = dataModule('export const DEFAULT_ROOM = {};');
-  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./session": sessionUrl, "./types": typesUrl }));
+  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./catalog-relay": relayUrl, "./session": sessionUrl, "./types": typesUrl }));
   for (const path of ["session", "search?q=artist", "tracks/apple%3A123", "state", "users?q=name"]) {
     const parsed = new URL(`https://myroom.example/api/${path}`);
     const response = await server.handleApi(new Request(parsed), parsed.pathname.slice(5).split("/"));
@@ -112,10 +113,21 @@ test("authenticated session checks return no user data and never call Apple", as
   t.after(() => { delete globalThis[key]; });
   const envUrl = dataModule(`export const env = globalThis[${JSON.stringify(key)}];`);
   const catalogUrl = dataModule('export class CatalogError extends Error {} export async function lookupTrack() { throw new Error("Apple must not run"); } export async function searchCatalog() { throw new Error("Apple must not run"); }');
+  const relayUrl = dataModule('export function catalogRelay() { throw new Error("relay must not run for a session check"); }');
   const typesUrl = dataModule('export const DEFAULT_ROOM = {};');
-  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./session": sessionUrl, "./types": typesUrl }));
-  const response = await server.handleApi(request("/api/session", validToken), ["session"]);
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("cache-control"), "private, no-store");
-  assert.deepEqual(await response.json(), { authenticated: true });
+  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./catalog-relay": relayUrl, "./session": sessionUrl, "./types": typesUrl }));
+  for (const [config, transport] of [
+    [{}, "browser"],
+    [{ CATALOG_RELAY_URL: "https://catalog.vercel.app/api/catalog" }, "browser"],
+    [{ CATALOG_RELAY_SECRET: "fake-test-secret" }, "browser"],
+    [{ CATALOG_RELAY_URL: "https://catalog.vercel.app/api/catalog", CATALOG_RELAY_SECRET: "fake-test-secret" }, "relay"],
+  ]) {
+    delete globalThis[key].CATALOG_RELAY_URL;
+    delete globalThis[key].CATALOG_RELAY_SECRET;
+    Object.assign(globalThis[key], config);
+    const response = await server.handleApi(request("/api/session", validToken), ["session"]);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(await response.json(), { authenticated: true, catalogTransport: transport });
+  }
 });
