@@ -366,8 +366,10 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     if (error instanceof ApiError) return response({ error: error.message }, error.status);
     if (error instanceof SessionStoreError) return response({ error: error.message }, 503);
     if (error instanceof CatalogError) {
-      console.error("Apple catalog unavailable", { code: error.code, upstreamStatus: error.upstreamStatus });
-      return response({ error: error.message, code: error.code }, 503);
+      console.error("Apple catalog unavailable", { code: error.code, upstreamStatus: error.upstreamStatus, retryAfterSeconds: error.retryAfterSeconds, ...error.diagnostics });
+      const result = response({ error: error.message, code: error.code, upstreamStatus: error.upstreamStatus, retryAfterSeconds: error.retryAfterSeconds }, 503);
+      if (error.retryAfterSeconds) result.headers.set("Retry-After", String(error.retryAfterSeconds));
+      return result;
     }
     if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) return response({ error: "이미 처리된 요청이에요. 화면을 새로고침해 주세요." }, 409);
     console.error("MY ROOM API failed", error instanceof Error ? error.message : "Unknown server error");

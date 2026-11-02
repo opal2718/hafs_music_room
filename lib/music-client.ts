@@ -1,4 +1,4 @@
-import { lookupTrack, searchCatalog } from "./catalog";
+import { CatalogError, lookupTrack, searchCatalog } from "./catalog";
 import type { Track } from "./types";
 import { fetchAppleJsonp } from "./apple-jsonp";
 
@@ -6,7 +6,10 @@ function checkAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason ?? new DOMException("The request was aborted.", "AbortError");
 }
 
-async function fromApp<T>(path: string, signal?: AbortSignal): Promise<{ status: number; data: T } | null> {
+type Failure = { error?: string; code?: string; upstreamStatus?: number; retryAfterSeconds?: number };
+type AppResult<T> = { status: number; data: T & Failure } | null;
+
+async function fromApp<T>(path: string, signal?: AbortSignal): Promise<AppResult<T>> {
   checkAborted(signal);
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
@@ -14,14 +17,28 @@ async function fromApp<T>(path: string, signal?: AbortSignal): Promise<{ status:
   const timer = setTimeout(() => controller.abort(), 4_000);
   try {
     const response = await fetch(path, { signal: controller.signal });
-    if (!response.ok) return { status: response.status, data: {} as T };
-    return { status: response.status, data: await response.json() as T };
+    const data = await response.json().catch(() => ({})) as T & Failure;
+    return { status: response.status, data };
   } catch {
     checkAborted(signal);
     return null;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
+  }
+}
+
+async function fallbackWithCause<T>(result: AppResult<unknown>, fallback: () => Promise<T>): Promise<T> {
+  try { return await fallback(); }
+  catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    // Keep the confirmed server cause when the independent browser route also
+    // fails. A generic script error must not erase Apple's rate-limit response.
+    if (result?.data.code === "APPLE_RATE_LIMITED") {
+      const seconds = result.data.retryAfterSeconds;
+      throw new CatalogError(result.data.error ?? "Apple에서 음악 검색 요청을 제한하고 있어요. 잠시 후 다시 검색해 주세요.", "APPLE_RATE_LIMITED", 429, typeof seconds === "number" && Number.isFinite(seconds) ? Math.max(1, seconds) : 60);
+    }
+    throw error;
   }
 }
 
@@ -37,7 +54,7 @@ export async function searchMusic(query: string, signal?: AbortSignal): Promise<
   const result = await fromApp<{ tracks?: Track[] }>(`/api/search?q=${encodeURIComponent(query)}`, signal);
   requireMusicSession(result?.status);
   if (result?.status === 200 && Array.isArray(result.data.tracks)) return result.data.tracks;
-  return searchCatalog(query, { signal, request: fetchAppleJsonp });
+  return fallbackWithCause(result, () => searchCatalog(query, { signal, request: fetchAppleJsonp }));
 }
 
 export async function lookupMusic(id: string, signal?: AbortSignal): Promise<Track | null> {
@@ -45,5 +62,5 @@ export async function lookupMusic(id: string, signal?: AbortSignal): Promise<Tra
   requireMusicSession(result?.status);
   if (result?.status === 404) return null;
   if (result?.status === 200 && result.data.track) return result.data.track;
-  return lookupTrack(id, { signal, request: fetchAppleJsonp });
+  return fallbackWithCause(result, () => lookupTrack(id, { signal, request: fetchAppleJsonp }));
 }

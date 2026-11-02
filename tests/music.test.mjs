@@ -43,12 +43,42 @@ test("empty Korean catalog falls back, and repeated searches use the cache", asy
   assert.equal(calls, 2);
 });
 
-test("catalog failures are errors, never cached as no results", async t => {
+test("rate limits stop country retries and pause uncached searches and lookups", async t => {
   const { catalog } = await modules(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => { calls++; return new Response("busy", { status: 429 }); });
-  await assert.rejects(catalog.searchCatalog("artist"), error => error instanceof catalog.CatalogError && error.upstreamStatus === 429);
+  t.mock.method(Date, "now", () => 100_000);
+  t.mock.method(globalThis, "fetch", async () => { calls++; return new Response("busy", { status: 429, headers: { "Retry-After": "90" } }); });
+  await assert.rejects(catalog.searchCatalog("artist"), error => error instanceof catalog.CatalogError && error.code === "APPLE_RATE_LIMITED" && error.retryAfterSeconds === 90 && error.diagnostics.country === "kr");
+  await assert.rejects(catalog.searchCatalog("other artist"), catalog.CatalogError);
+  await assert.rejects(catalog.lookupTrack("apple:123"), catalog.CatalogError);
+  assert.equal(calls, 1);
+  t.mock.method(Date, "now", () => 191_000);
   await assert.rejects(catalog.searchCatalog("artist"), catalog.CatalogError);
-  assert.equal(calls, 4);
+  assert.equal(calls, 2);
+});
+
+test("rate limits honor an HTTP-date Retry-After", async t => {
+  const { catalog } = await modules();
+  t.mock.method(Date, "now", () => Date.parse("2026-11-02T00:00:00Z"));
+  t.mock.method(globalThis, "fetch", async () => new Response("busy", { status: 429, headers: { "Retry-After": "Mon, 02 Nov 2026 00:02:00 GMT" } }));
+  await assert.rejects(catalog.searchCatalog("artist"), error => error.retryAfterSeconds === 120);
+});
+
+test("unavailable catalog responses are not cached as empty results", async t => {
+  const { catalog } = await modules(); let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => ++calls <= 2 ? new Response("unavailable", { status: 503 }) : json({ results: [song] }));
+  await assert.rejects(catalog.searchCatalog("artist"), catalog.CatalogError);
+  assert.equal((await catalog.searchCatalog("artist"))[0].id, "apple:123");
+  assert.equal(calls, 3);
+});
+
+test("concurrent equivalent server queries share one upstream request", async t => {
+  const { catalog } = await modules(); let calls = 0; let release;
+  t.mock.method(globalThis, "fetch", async () => { calls++; return new Promise(resolve => { release = () => resolve(json({ results: [song] })); }); });
+  const first = catalog.searchCatalog("Artist");
+  const second = catalog.searchCatalog(" artist ");
+  assert.equal(calls, 1);
+  release();
+  assert.deepEqual(await first, await second);
 });
 
 test("a genuine empty search remains empty", async t => {
@@ -80,6 +110,24 @@ test("healthy app-server searches do not call Apple again in the browser", async
   t.mock.method(globalThis, "fetch", async () => { calls++; return json({ tracks: [{ id: "apple:123" }] }); });
   assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
   assert.equal(calls, 1);
+});
+
+test("a failed browser fallback preserves the confirmed server rate limit", async t => {
+  const { client } = await modules(); let calls = 0;
+  t.mock.method(globalThis, "fetch", async input => {
+    calls++;
+    if (input.startsWith("/api/")) return Response.json({ error: "Apple에서 음악 검색 요청을 제한하고 있어요.", code: "APPLE_RATE_LIMITED", upstreamStatus: 429, retryAfterSeconds: 75 }, { status: 503 });
+    throw new TypeError("script failed");
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error.code === "APPLE_RATE_LIMITED" && error.retryAfterSeconds === 75);
+  // A failed script cannot reveal whether Apple sent429. Do not retry the US.
+  assert.equal(calls, 2);
+});
+
+test("a browser route can still succeed independently of a server rate limit", async t => {
+  const { client } = await modules();
+  t.mock.method(globalThis, "fetch", async input => input.startsWith("/api/") ? Response.json({ code: "APPLE_RATE_LIMITED", retryAfterSeconds: 60 }, { status: 503 }) : json({ results: [song] }));
+  assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
 });
 
 test("canceled searches never start fallback requests", async t => {
