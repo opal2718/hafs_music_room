@@ -28,7 +28,7 @@ export function MobileShell({children}:{children:ReactNode}) {
 }
 
 export function ScreenHeader({title,backHref,action,onBack}:{title:string;backHref?:string;action?:ReactNode;onBack?:()=>void}) {
-  return <header className="screen-header">{onBack?<button className="icon-btn header-back" onClick={onBack} aria-label="뒤로"><ArrowLeft size={20}/></button>:backHref?<Link href={backHref} className="icon-btn header-back" aria-label="뒤로"><ArrowLeft size={20}/></Link>:<span className="header-back"/>}<h1 className="header-title">{title}</h1><div className="header-action">{action}</div></header>;
+  return <header className="screen-header">{onBack||backHref?<div className="header-navigation">{onBack?<button className="icon-btn header-back" onClick={onBack} aria-label="뒤로"><ArrowLeft size={20}/></button>:<Link href={backHref!} className="icon-btn header-back" aria-label="뒤로"><ArrowLeft size={20}/></Link>}<Link href="/home" className="icon-btn header-home" aria-label="홈으로"><House size={20}/></Link></div>:<span className="header-back"/>}<h1 className="header-title">{title}</h1><div className="header-action">{action}</div></header>;
 }
 
 export function Avatar({color="#eee3d4",size=44,className="",room}:{color?:string;size?:number;className?:string;room?:Partial<RoomConfig>}) {

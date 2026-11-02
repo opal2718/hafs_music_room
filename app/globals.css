@@ -82,6 +82,7 @@ input::placeholder, textarea::placeholder { color: #b2a28e; }
 .mobile-screen { position: relative; min-height: 100dvh; padding-bottom: calc(80px + env(safe-area-inset-bottom)); background: var(--paper); }
 .screen-body { padding: 19px 21px 30px; }
 .screen-header { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 58px; padding: 6px 12px; background: #faf7eff5; border-bottom: 1px solid #eee7db; backdrop-filter: blur(12px); }
+.header-navigation { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .header-back, .header-action, .icon-btn { min-width: 44px; min-height: 44px; padding: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 8px; background: transparent; color: #8c6d51; flex-shrink: 0; }
 .header-back svg, .header-action svg, .icon-btn svg { width: 21px; height: 21px; stroke-width: 1.6; }
 .header-back:hover, .header-action:hover, .icon-btn:hover { background: #eee6d7; }
