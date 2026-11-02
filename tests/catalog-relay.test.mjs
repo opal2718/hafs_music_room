@@ -23,7 +23,7 @@ test("only typed catalog parameters go to the authenticated server transport", a
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, endpoint);
     assert.equal(options.method, "POST");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.equal(options.headers.Authorization, `Bearer ${secret}`);
     assert.equal(options.signal, controller.signal);
     assert.deepEqual(JSON.parse(options.body), { action: "search", term: "radiohead", country: "kr" });
@@ -50,4 +50,16 @@ test("provider rate limits retain their wait time across the relay", async t => 
 test("an untrusted relay failure body cannot become the app's error message", async t => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ error: "untrusted detail", upstreamStatus: 403 }, { status: 502 }));
   await assert.rejects(catalogRelay(endpoint, secret)(apple), error => error.code === "CATALOG_RELAY_UNAVAILABLE" && !error.message.includes("untrusted detail"));
+});
+
+test("relay redirects are rejected without forwarding the secret to another host", async t => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls++;
+    assert.equal(url, endpoint);
+    assert.equal(options.redirect, "manual");
+    return new Response(null, { status: 307, headers: { Location: "https://another.example/api/catalog" } });
+  });
+  await assert.rejects(catalogRelay(endpoint, secret)(apple), error => error.code === "CATALOG_RELAY_REDIRECT");
+  assert.equal(calls, 1);
 });
