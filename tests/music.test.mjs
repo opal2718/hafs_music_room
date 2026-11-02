@@ -113,3 +113,12 @@ test("a stalled app server times out and falls back to Apple", { timeout: 10_000
   assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
   assert.equal(calls, 2);
 });
+
+
+test("expired login never falls back to Apple catalog requests", async t => {
+  const { client } = await modules(); let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => { calls++; return new Response("sign in", { status: 401 }); });
+  await assert.rejects(client.searchMusic("artist"), error => error.status === 401);
+  await assert.rejects(client.lookupMusic("apple:123"), error => error.status === 401);
+  assert.equal(calls, 2);
+});

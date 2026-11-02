@@ -20,16 +20,24 @@ async function fromApp<T>(path: string, signal?: AbortSignal): Promise<{ status:
   }
 }
 
+function requireMusicSession(status: number | undefined) {
+  if (status !== 401) return;
+  if (typeof window !== "undefined") window.location.replace("/login");
+  throw Object.assign(new Error("로그인이 만료됐어요. 다시 로그인해 주세요."), { status: 401 });
+}
+
 // Apple permits browser catalog requests. Use that public API if the hosting
 // server cannot reach Apple; this never replaces real results with demo songs.
 export async function searchMusic(query: string, signal?: AbortSignal): Promise<Track[]> {
   const result = await fromApp<{ tracks?: Track[] }>(`/api/search?q=${encodeURIComponent(query)}`, signal);
+  requireMusicSession(result?.status);
   if (result?.status === 200 && Array.isArray(result.data.tracks)) return result.data.tracks;
   return searchCatalog(query, { signal });
 }
 
 export async function lookupMusic(id: string, signal?: AbortSignal): Promise<Track | null> {
   const result = await fromApp<{ track?: Track }>(`/api/tracks/${encodeURIComponent(id)}`, signal);
+  requireMusicSession(result?.status);
   if (result?.status === 404) return null;
   if (result?.status === 200 && result.data.track) return result.data.track;
   return lookupTrack(id, { signal });

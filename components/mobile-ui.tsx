@@ -12,11 +12,18 @@ export function trackPath(id:string,from="/playlist") { return `/track/${encodeU
 export function safeReturn(value:string|null,fallback="/playlist") {return value&&/^\/(home|homedeco|avatar|playlist|search|notifications|friends|more|profile|wall)(\/|\?|$)/.test(value)&&!value.includes("\\")?value:fallback;}
 
 export function MobileShell({children}:{children:ReactNode}) {
-  const {ready,state}=useApp();const pathname=usePathname();
-  const hasNav=["/home","/friends","/notifications","/more"].includes(pathname);
-  const unread=state.notifications.filter(n=>!n.read).length;
+  const {ready,user,state,authError}=useApp();const pathname=usePathname();
+  const loginPage=pathname==="/login";
+  useEffect(()=>{
+    if(!ready||authError)return;
+    if(!user&&!loginPage)window.location.replace("/login");
+    else if(user&&loginPage)window.location.replace("/home");
+  },[ready,user,loginPage,authError]);
+  const allowed=ready&&!authError&&(loginPage?!user:!!user);
+  const hasNav=allowed&&!!user&&["/home","/friends","/notifications","/more"].includes(pathname);
+  const unread=user?state.notifications.filter(n=>!n.read).length:0;
   return <div className="mobile-app"><main id="main-content" className={`mobile-screen ${hasNav?"has-nav":""}`} key={pathname}>
-    {ready?children:<div className="loading-state" role="status"><LoaderCircle size={24}/><span>나의 방을 불러오고 있어요.</span></div>}
+    {authError?<div className="empty-state" role="alert"><h2>연결을 확인해 주세요</h2><p>{authError}</p><button type="button" className="btn primary" onClick={()=>window.location.reload()}>다시 시도</button></div>:allowed?children:<div className="loading-state" role="status"><LoaderCircle size={24}/><span>{ready?"화면을 이동하고 있어요.":"로그인 상태를 확인하고 있어요."}</span></div>}
   </main>{hasNav&&<nav className="bottom-nav" aria-label="주요 메뉴">{[{href:"/home",label:"홈",icon:House},{href:"/friends",label:"친구",icon:Users},{href:"/notifications",label:"알림",icon:Bell},{href:"/more",label:"더보기",icon:MoreHorizontal}].map(item=><Link key={item.href} href={item.href} className={pathname===item.href?"active":""} aria-current={pathname===item.href?"page":undefined}><span className="nav-icon-wrap"><item.icon size={22} strokeWidth={1.7}/>{item.href==="/notifications"&&unread>0&&<i className="nav-dot" aria-label={`읽지 않은 알림 ${unread}개`}/>}</span><span>{item.label}</span></Link>)}</nav>}</div>;
 }
 

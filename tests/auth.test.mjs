@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import ts from "typescript";
+
+let instance = 0;
+function sourceModule(name, imports = {}) {
+  let code = ts.transpileModule(readFileSync(new URL(`../lib/${name}.ts`, import.meta.url), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  for (const [specifier, target] of Object.entries(imports)) code = code.replaceAll(JSON.stringify(specifier), JSON.stringify(target));
+  return `data:text/javascript;base64,${Buffer.from(code).toString("base64")}#${instance++}`;
+}
+const dataModule = code => `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+const sessionUrl = sourceModule("session");
+const session = await import(sessionUrl);
+const validToken = "a".repeat(64);
+const expiredToken = "b".repeat(64);
+const unknownToken = "c".repeat(64);
+const request = (path, token, method = "GET") => new Request(`https://myroom.example${path}`, { method, headers: token ? { Cookie: `myroom_session=${token}` } : {} });
+
+async function database(t) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT); CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT, expires_at INTEGER);");
+  sqlite.prepare("INSERT INTO users VALUES (?, ?)").run("user-1", "Actual user");
+  sqlite.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(await session.hashSessionToken(validToken), "user-1", Math.floor(Date.now() / 1000) + 3600);
+  sqlite.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(await session.hashSessionToken(expiredToken), "user-1", Math.floor(Date.now() / 1000) - 1);
+  const boundValues = [];
+  return { boundValues, binding: {
+    prepare(sql) {
+      return { bind(...values) {
+        boundValues.push(values);
+        return { async first() { return sqlite.prepare(sql).get(...values) ?? null; } };
+      } };
+    },
+  } };
+}
+
+test("missing and malformed session cookies never access the database", async () => {
+  const inaccessible = { prepare() { throw new Error("must not be accessed"); } };
+  for (const token of [undefined, "invalid", "a".repeat(63), "A".repeat(64)]) assert.equal(await session.sessionUser(request("/home", token), inaccessible), null);
+});
+
+test("real SQLite session query accepts only a matching unexpired session", async t => {
+  const db = await database(t);
+  assert.equal((await session.sessionUser(request("/home", validToken), db.binding)).id, "user-1");
+  assert.equal(await session.sessionUser(request("/home", expiredToken), db.binding), null);
+  assert.equal(await session.sessionUser(request("/home", unknownToken), db.binding), null);
+  assert.ok(db.boundValues.every(values => values[0] !== validToken && values[0] !== expiredToken && values[0] !== unknownToken));
+});
+
+test("all signed-out document routes redirect to login without caching", async () => {
+  for (const path of ["/", "/home", "/homedeco", "/playlist", "/friends/id/room", "/track/apple%3A123", "/unknown"]) {
+    const response = await session.guardPage(request(path));
+    assert.equal(response.status, 307, path);
+    assert.equal(response.headers.get("location"), "https://myroom.example/login");
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+});
+
+test("a forged or expired cookie cannot bypass page login", async t => {
+  const db = await database(t);
+  for (const token of [expiredToken, unknownToken]) assert.equal((await session.guardPage(request("/home", token), db.binding)).headers.get("location"), "https://myroom.example/login");
+});
+
+test("valid sessions can open app pages and are redirected away from login", async t => {
+  const db = await database(t);
+  assert.equal(await session.guardPage(request("/home", validToken), db.binding), null);
+  assert.equal((await session.guardPage(request("/login", validToken), db.binding)).headers.get("location"), "https://myroom.example/home");
+  assert.equal(await session.guardPage(request("/login")), null);
+  assert.equal(await session.guardPage(request("/login/")), null);
+});
+
+test("static assets and API handlers bypass document redirects", async () => {
+  for (const path of ["/_next/static/test.js", "/favicon.svg", "/favicon.ico", "/api/bootstrap", "/api/auth/google", "/api/auth/logout", "/api/search?q=artist"]) assert.equal(await session.guardPage(request(path)), null, path);
+});
+
+test("session database outages fail closed with a retryable status", async () => {
+  const binding = { prepare() { throw new Error("temporary DB failure"); } };
+  const response = await session.guardPage(request("/home", validToken), binding);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  await assert.rejects(session.sessionUser(request("/home", validToken), binding), session.SessionStoreError);
+});
+
+test("signed-out catalog and app API calls return JSON 401, not a page or Apple fallback", async () => {
+  const envUrl = dataModule('export const env = { GOOGLE_CLIENT_ID: "test.apps.googleusercontent.com" };');
+  const catalogUrl = dataModule('export class CatalogError extends Error {} export async function lookupTrack() { throw new Error("catalog must not run"); } export async function searchCatalog() { throw new Error("catalog must not run"); }');
+  const typesUrl = dataModule('export const DEFAULT_ROOM = {};');
+  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./session": sessionUrl, "./types": typesUrl }));
+  for (const path of ["search?q=artist", "tracks/apple%3A123", "state", "users?q=name"]) {
+    const parsed = new URL(`https://myroom.example/api/${path}`);
+    const response = await server.handleApi(new Request(parsed), parsed.pathname.slice(5).split("/"));
+    assert.equal(response.status, 401, path);
+    assert.match(response.headers.get("content-type"), /application\/json/);
+  }
+  const bootstrap = await server.handleApi(request("/api/bootstrap"), ["bootstrap"]);
+  assert.equal(bootstrap.status, 200);
+  const data = await bootstrap.json();
+  assert.equal(data.user, null);
+  assert.ok(data.googleNonce);
+  const logout = await server.handleApi(new Request("https://myroom.example/api/auth/logout", { method: "POST", headers: { Origin: "https://myroom.example", "Content-Type": "application/json" }, body: "{}" }), ["auth", "logout"]);
+  assert.equal(logout.status, 200);
+});

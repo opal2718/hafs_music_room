@@ -1,12 +1,13 @@
 import { env } from "cloudflare:workers";
 import { CatalogError, lookupTrack, searchCatalog } from "./catalog";
+import { hashSessionToken as hash, sessionToken, sessionUser, SessionStoreError, SESSION_COOKIE } from "./session";
 import { DEFAULT_ROOM, type AppNotification, type AppState, type Friend, type FriendRequest, type RoomConfig, type Track, type UserProfile } from "./types";
 
 type UserRow = { id: string; google_sub: string; handle: string; friend_code: string; name: string; bio: string; avatar_color: string; room_json: string; tracks_json: string; featured_id: string | null; settings_json: string; version: number; created_at: string };
 type RelationRow = { id: string; pair_key: string; requester_id: string; recipient_id: string; status: string; created_at: string };
 type GoogleClaims = { iss: string; aud: string; exp: number; iat: number; sub: string; email_verified?: boolean; name?: string; nonce?: string };
 type GoogleJwk = JsonWebKey & { kid?: string; alg?: string; use?: string };
-const COOKIE = "myroom_session";
+const COOKIE = SESSION_COOKIE;
 const NONCE_COOKIE = "myroom_google_nonce";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 let keysCache: { keys: GoogleJwk[]; expires: number } | null = null;
@@ -29,7 +30,6 @@ function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value
 function randomToken(bytes = 32): string { return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b => b.toString(16).padStart(2, "0")).join(""); }
 function uid(): string { return crypto.randomUUID(); }
 function now(): string { return new Date().toISOString(); }
-async function hash(value: string): Promise<string> { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))), b => b.toString(16).padStart(2, "0")).join(""); }
 function cookieValue(request: Request, name: string): string | null {
   const value = request.headers.get("cookie")?.split(";").map(s => s.trim()).find(s => s.startsWith(`${name}=`))?.slice(name.length + 1);
   return value && /^[a-f0-9]{32,128}$/.test(value) ? value : null;
@@ -56,9 +56,7 @@ function room(user: UserRow): RoomConfig { return { ...DEFAULT_ROOM, ...parse<Pa
 function pairKey(a: string, b: string): string { return [a, b].sort().join(":"); }
 
 async function currentUser(request: Request): Promise<UserRow | null> {
-  const token = cookieValue(request, COOKIE);
-  if (!token) return null;
-  return db().prepare("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?").bind(await hash(token), Math.floor(Date.now() / 1000)).first<UserRow>();
+  return sessionUser<UserRow>(request, (env as Cloudflare.Env).DB);
 }
 async function requireUser(request: Request): Promise<UserRow> {
   const user = await currentUser(request);
@@ -173,6 +171,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     const url = new URL(request.url);
     if (request.method === "GET") {
       if (route === "bootstrap") return await bootstrap(request);
+      const user = await requireUser(request);
       if (route === "search") return response({ tracks: await searchCatalog(url.searchParams.get("q") ?? "") });
       if (path[0] === "tracks") {
         let id = path[1];
@@ -182,7 +181,6 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
         if (!track) throw new ApiError("이 곡을 찾을 수 없어요. 제공이 중단되었을 수 있어요.", 404);
         return response({ track });
       }
-      const user = await requireUser(request);
       if (route === "users") {
         const query = (url.searchParams.get("q") ?? "").trim().replace(/^@/, "");
         if (query.length < 2) return response({ users: [] });
@@ -205,7 +203,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     try { body = JSON.parse(rawBody); if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(); } catch { throw new ApiError("입력 내용을 확인해 주세요."); }
     if (route === "auth/google") {
       const id = clientId();
-      if (!id) throw new ApiError("Google 로그인 연결을 준비하고 있어요. 체험 모드로 먼저 둘러보세요.", 503);
+      if (!id) throw new ApiError("Google 로그인 연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.", 503);
       const nonce = cookieValue(request, NONCE_COOKIE);
       if (!nonce) throw new ApiError("로그인 화면을 새로 연 뒤 다시 시도해 주세요.", 401);
       const claims = await verifyGoogle(text(body.credential, "Google 로그인 정보", 16000, 1), id, nonce);
@@ -224,7 +222,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       return response({ googleClientId: id, googleNonce: null, user: profile(user), state: await getState(user) }, 200, [cookie(request, COOKIE, token, SESSION_SECONDS), cookie(request, NONCE_COOKIE, "", 0)]);
     }
     if (route === "auth/logout") {
-      const token = cookieValue(request, COOKIE);
+      const token = sessionToken(request);
       if (token) {
         const tokenHash = await hash(token);
         await db().batch([
@@ -366,6 +364,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     return response({ state: await getState(user) });
   } catch (error) {
     if (error instanceof ApiError) return response({ error: error.message }, error.status);
+    if (error instanceof SessionStoreError) return response({ error: error.message }, 503);
     if (error instanceof CatalogError) {
       console.error("Apple catalog unavailable", { code: error.code, upstreamStatus: error.upstreamStatus });
       return response({ error: error.message, code: error.code }, 503);

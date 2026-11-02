@@ -7,27 +7,10 @@ import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, LoaderCircle, Loc
 import { useApp, type BasicProfile } from "./app-provider";
 import { Avatar, Cover, CoverStrip, EmptyState, ScreenHeader, TrackRow, trackPath } from "./mobile-ui";
 import { RoomScene } from "./room-scene";
-import { DEMO_FRIENDS, DEMO_TRACKS } from "@/lib/demo";
-import { DEFAULT_ROOM, type AppState, type Friend, type FriendRequest } from "@/lib/types";
+import type { FriendRequest } from "@/lib/types";
 
 function friendPath(id: string) {
   return `/friends/${encodeURIComponent(id)}`;
-}
-
-function acceptedDemoFriend(state: AppState, request: FriendRequest): Friend {
-  const known = DEMO_FRIENDS.find((friend) => friend.handle === request.handle);
-  if (known) return structuredClone(known);
-  const actorId = state.notifications.find((notice) => notice.requestId === request.id)?.actorId;
-  return {
-    id: actorId ?? `demo-${request.handle.replace(/[^a-z0-9]/gi, "-")}`,
-    name: request.name,
-    handle: request.handle,
-    avatarColor: request.avatarColor,
-    bio: "새로운 음악을 천천히 모으고 있어요.",
-    room: { ...DEFAULT_ROOM, slotTracks: [...(DEFAULT_ROOM.slotTracks ?? [])] },
-    tracks: [DEMO_TRACKS[6]],
-    featuredId: DEMO_TRACKS[6].id,
-  };
 }
 
 export function FriendsScreen() {
@@ -38,15 +21,7 @@ export function FriendsScreen() {
   const friends = state.friends.filter((friend) => (filter === "all" || (filter === "online" && friend.online === true) || (filter === "offline" && friend.online === false)) && `${friend.name} ${friend.handle}`.toLocaleLowerCase().includes(normalized));
 
   async function respond(request: FriendRequest, accept: boolean) {
-    await mutate("friends/respond", { requestId: request.id, accept }, (current) => {
-      const nextFriend = accept ? acceptedDemoFriend(current, request) : null;
-      return {
-        ...current,
-        requests: current.requests.filter((item) => item.id !== request.id),
-        friends: nextFriend && !current.friends.some((friend) => friend.id === nextFriend.id) ? [...current.friends, nextFriend] : current.friends,
-        notifications: current.notifications.map((notice) => notice.requestId === request.id ? { ...notice, read: true } : notice),
-      };
-    }, accept ? "친구가 되었어요. 방에 놀러가 보세요." : request.direction === "outgoing" ? "친구 요청을 취소했어요." : "친구 요청을 거절했어요.");
+    await mutate("friends/respond", { requestId: request.id, accept }, accept ? "친구가 되었어요. 방에 놀러가 보세요." : request.direction === "outgoing" ? "친구 요청을 취소했어요." : "친구 요청을 거절했어요.");
   }
 
   return <section>
@@ -84,7 +59,7 @@ export function FriendProfileScreen() {
   async function removeFriend(block = false) {
     if (!friend || busy) return;
     if (!window.confirm(block ? `${friend.name}님을 차단할까요? 서로의 방을 볼 수 없게 돼요.` : `${friend.name}님과 친구를 해제할까요?`)) return;
-    const saved = await mutate(block ? "friends/block" : "friends/remove", { id: friend.id }, (current) => ({ ...current, friends: current.friends.filter((item) => item.id !== friend.id) }), block ? "사용자를 차단했어요." : "친구를 해제했어요.");
+    const saved = await mutate(block ? "friends/block" : "friends/remove", { id: friend.id }, block ? "사용자를 차단했어요." : "친구를 해제했어요.");
     if (saved) {
       if (block) setBlockedUsers((users) => users.some((item) => item.id === friend.id) ? users : [...users, { id: friend.id, name: friend.name, handle: friend.handle, avatarColor: friend.avatarColor }]);
       router.push("/friends");
@@ -95,7 +70,7 @@ export function FriendProfileScreen() {
     if (!friend || busy) return;
     const reason = window.prompt("신고 이유를 알려주세요.");
     if (!reason?.trim()) return;
-    await mutate("reports", { id: friend.id, reason: reason.trim() }, (current) => current, "신고를 접수했어요.");
+    await mutate("reports", { id: friend.id, reason: reason.trim() }, "신고를 접수했어요.");
   }
 
   return <section className="friend-profile">
@@ -145,8 +120,6 @@ export function FriendRoomScreen() {
   </section>;
 }
 
-const GUEST_SUGGESTIONS: BasicProfile[] = [...DEMO_FRIENDS.map(({ id, name, handle, avatarColor }) => ({ id, name, handle, avatarColor })), { id: "demo-soobin", name: "수빈", handle: "soobin.music", avatarColor: "#e6d1c6" }];
-
 function isBasicProfile(value: unknown): value is BasicProfile {
   if (!value || typeof value !== "object") return false;
   const user = value as Partial<BasicProfile>;
@@ -154,7 +127,7 @@ function isBasicProfile(value: unknown): value is BasicProfile {
 }
 
 export function AddFriendScreen() {
-  const { state, guest, busy, mutate, toast, blockedUsers, refresh } = useApp();
+  const { state, busy, mutate, toast, blockedUsers, refresh } = useApp();
   const [query, setQuery] = useState("");
   const [code, setCode] = useState("");
   const [results, setResults] = useState<BasicProfile[]>([]);
@@ -168,11 +141,6 @@ export function AddFriendScreen() {
     setResults([]);
     setError("");
     if (!term) { setSearching(false); return () => { live = false; controller.abort(); }; }
-    if (guest) {
-      setResults(GUEST_SUGGESTIONS.filter((user) => `${user.name} ${user.handle}`.toLocaleLowerCase().includes(term.toLocaleLowerCase())));
-      setSearching(false);
-      return () => { live = false; controller.abort(); };
-    }
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
@@ -190,7 +158,7 @@ export function AddFriendScreen() {
       }
     }, 300);
     return () => { live = false; clearTimeout(timer); controller.abort(); };
-  }, [query, guest, state.profile.id, refresh]);
+  }, [query, state.profile.id, refresh]);
 
   async function requestFriend(value: string, user?: BasicProfile) {
     const handleOrCode = value.trim().replace(/^@/, "");
@@ -198,7 +166,7 @@ export function AddFriendScreen() {
     if (handleOrCode.toLocaleLowerCase() === state.profile.handle.toLocaleLowerCase() || handleOrCode.toLocaleLowerCase() === state.profile.friendCode.toLocaleLowerCase() || user?.id === state.profile.id) { toast("내 계정에는 친구 요청을 보낼 수 없어요.", true); return false; }
     if (state.friends.some((friend) => friend.id === user?.id || friend.handle.toLocaleLowerCase() === handleOrCode.toLocaleLowerCase())) { toast("이미 친구로 연결되어 있어요."); return false; }
     if (state.requests.some((request) => request.handle.toLocaleLowerCase() === handleOrCode.toLocaleLowerCase())) { toast("이미 진행 중인 친구 요청이 있어요."); return false; }
-    return mutate("friends/request", { handleOrCode }, (current) => ({ ...current, requests: [...current.requests, { id: crypto.randomUUID(), name: user?.name ?? handleOrCode, handle: user?.handle ?? handleOrCode, avatarColor: user?.avatarColor ?? "#e7dccd", direction: "outgoing" }] }), guest ? "체험용 친구 요청을 보냈어요." : "친구 요청을 보냈어요.");
+    return mutate("friends/request", { handleOrCode }, "친구 요청을 보냈어요.");
   }
 
   async function copyCode() {
@@ -206,20 +174,20 @@ export function AddFriendScreen() {
     catch { toast("코드를 길게 눌러 복사해 주세요."); }
   }
 
-  const users = (query.trim() ? results : guest ? GUEST_SUGGESTIONS : []).filter((user) => user.id !== state.profile.id && !blockedUsers.some((blocked) => blocked.id === user.id));
+  const users = (query.trim() ? results : []).filter((user) => user.id !== state.profile.id && !blockedUsers.some((blocked) => blocked.id === user.id));
 
   return <section className="add-friend-screen">
     <ScreenHeader title="친구 찾기" backHref="/friends" />
     <div className="screen-body">
       <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={100} placeholder="아이디 또는 닉네임으로 검색" aria-label="아이디 또는 닉네임으로 친구 검색" /></label>
-      <h2 className="section-heading">{query.trim() ? "검색 결과" : guest ? "추천 친구" : "새로운 친구 찾기"}</h2>
+      <h2 className="section-heading">{query.trim() ? "검색 결과" : "새로운 친구 찾기"}</h2>
       {searching ? <div className="loading-state" role="status"><LoaderCircle size={22} className="loading-spinner" /><span>친구를 찾고 있어요.</span></div> : error ? <p className="friend-bio" role="alert">{error}</p> : users.length ? <div className="friend-list">{users.map((user) => {
         const connected = state.friends.some((friend) => friend.id === user.id || friend.handle === user.handle);
         const pending = state.requests.find((request) => request.handle === user.handle);
         return <div className="friend-row" key={user.id}><Avatar color={user.avatarColor} size={42} /><div className="friend-row-copy"><strong>{user.name}</strong><span>@{user.handle}</span></div><button type="button" className="btn secondary" disabled={connected || !!pending || !!busy} onClick={() => requestFriend(user.handle, user)}>{connected ? <><Check size={13} />친구</> : pending ? pending.direction === "incoming" ? "받은 요청" : "요청 중" : <><Plus size={13} />추가</>}</button></div>;
       })}</div> : <EmptyState title={query.trim() ? "검색된 친구가 없어요" : "친구의 아이디를 알고 있나요?"} body={query.trim() ? "아이디나 닉네임을 다시 확인해 주세요." : "검색하거나 아래에 친구 코드를 입력해 보세요."} />}
       <section className="code-card"><h2 className="section-heading">친구 추가 코드로 연결</h2><form className="invite-code-form" onSubmit={async (event) => { event.preventDefault(); if (await requestFriend(code)) setCode(""); }}><input value={code} onChange={(event) => setCode(event.target.value)} maxLength={100} placeholder="친구 코드를 입력해 주세요" aria-label="친구 추가 코드" /><button type="submit" className="btn primary" disabled={!code.trim() || !!busy}>추가</button></form></section>
-      <section className="code-card"><h2 className="section-heading">내 친구 코드</h2><div className="code-value"><code>{state.profile.friendCode}</code><button type="button" className="icon-btn" onClick={copyCode} aria-label="내 친구 코드 복사"><Copy size={17} /></button></div><p className="friend-bio">{guest ? "체험용 코드예요. 로그인하면 나만의 코드가 생겨요." : "친구에게 코드를 알려주고 서로의 방에 놀러가 보세요."}</p></section>
+      <section className="code-card"><h2 className="section-heading">내 친구 코드</h2><div className="code-value"><code>{state.profile.friendCode}</code><button type="button" className="icon-btn" onClick={copyCode} aria-label="내 친구 코드 복사"><Copy size={17} /></button></div><p className="friend-bio">친구에게 코드를 알려주고 서로의 방에 놀러가 보세요.</p></section>
       <p className="friend-bio">친구 요청을 수락하면 서로의 방과 음악을 볼 수 있어요.</p>
     </div>
   </section>;

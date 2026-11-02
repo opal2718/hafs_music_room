@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { createDemoState, DEMO_TRACKS } from "@/lib/demo";
+import { DEFAULT_ROOM } from "@/lib/types";
 import type { AppState, BootstrapResponse, Track, UserProfile } from "@/lib/types";
 
 export type BasicProfile = { id: string; name: string; handle: string; avatarColor: string };
@@ -10,12 +10,12 @@ type ApiError = Error & { status?: number };
 type AppContextValue = {
   state: AppState;
   user: UserProfile | null;
-  guest: boolean;
+  authError: string | null;
   ready: boolean;
   config: BootstrapResponse | null;
   busy: string;
   api: <T = { state?: AppState }>(path: string, body?: unknown) => Promise<T>;
-  mutate: (path: string, payload: unknown, demo: (state: AppState) => AppState, message?: string) => Promise<boolean>;
+  mutate: (path: string, payload: unknown, message?: string) => Promise<boolean>;
   toast: (message: string, error?: boolean) => void;
   refresh: () => Promise<void>;
   login: (credential: string) => Promise<boolean>;
@@ -28,39 +28,26 @@ type AppContextValue = {
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
-const DEMO_KEY = "my-room-preview-v1";
 const TRACK_CACHE_KEY = "my-room-track-cache-v1";
-const freshDemo = () => structuredClone(createDemoState());
+const emptyState = (): AppState => ({
+  version: 0,
+  profile: { id: "", handle: "", name: "", bio: "", avatarColor: DEFAULT_ROOM.head, friendCode: "" },
+  room: { ...DEFAULT_ROOM, slotTracks: [...(DEFAULT_ROOM.slotTracks ?? [])] },
+  tracks: [], featuredId: null,
+  settings: { privateRoom: false, showOnline: false, notifyFeatured: false },
+  friends: [], requests: [], notifications: [],
+});
 const isTrack = (value: unknown): value is Track => {
   if (!value || typeof value !== "object") return false;
   const track = value as Partial<Track>;
   return typeof track.id === "string" && typeof track.title === "string" && typeof track.artist === "string" && typeof track.album === "string" && typeof track.seed === "number" && Number.isFinite(track.seed);
 };
 
-function readGuestSnapshot(): AppState {
-  const fallback = freshDemo();
-  try {
-    const value = JSON.parse(localStorage.getItem(DEMO_KEY) || "null") as Partial<AppState> | null;
-    if (!value || value.profile?.id !== "demo-me" || !Array.isArray(value.tracks) || !Array.isArray(value.friends)) return fallback;
-    return {
-      ...fallback,
-      ...value,
-      version: Number.isSafeInteger(value.version) && Number(value.version) >= 0 ? Number(value.version) : 0,
-      profile: { ...fallback.profile, ...value.profile, id: "demo-me" },
-      room: { ...fallback.room, ...value.room },
-      settings: { ...fallback.settings, ...value.settings },
-      tracks: value.tracks.filter(isTrack),
-      friends: value.friends.filter(friend => friend && typeof friend.id === "string" && typeof friend.name === "string" && friend.room && Array.isArray(friend.tracks)),
-      requests: Array.isArray(value.requests) ? value.requests : fallback.requests,
-      notifications: Array.isArray(value.notifications) ? value.notifications : fallback.notifications,
-    };
-  } catch { return fallback; }
-}
-
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(freshDemo);
+  const [state, setState] = useState<AppState>(emptyState);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [ready, setReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [config, setConfig] = useState<BootstrapResponse | null>(null);
   const [busy, setBusy] = useState("");
   const [blockedUsers, setBlockedUsers] = useState<BasicProfile[]>([]);
@@ -68,7 +55,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cacheRevision, setCacheRevision] = useState(0);
   const stateRef = useRef(state);
   const userRef = useRef<UserProfile | null>(null);
-  const guestSnapshotRef = useRef(state);
   const configRef = useRef<BootstrapResponse | null>(null);
   const readyRef = useRef(false);
   const mountedRef = useRef(false);
@@ -117,16 +103,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (mountedRef.current) setState(next);
   }, []);
 
-  const enterGuest = useCallback((nextConfig?: BootstrapResponse | null) => {
-    const wasSignedIn = userRef.current !== null;
-    if (wasSignedIn) {
-      authEpochRef.current += 1;
-      clearTrackCache();
-    }
+  const enterSignedOut = useCallback((nextConfig?: BootstrapResponse | null) => {
+    if (userRef.current) authEpochRef.current += 1;
     userRef.current = null;
     dataRevisionRef.current += 1;
-    publishState(guestSnapshotRef.current);
-    if (mountedRef.current) { setUser(null); setBlockedUsers([]); }
+    clearTrackCache();
+    publishState(emptyState());
+    if (mountedRef.current) { setUser(null); setBlockedUsers([]); setAuthError(null); }
     publishConfig(nextConfig ?? (configRef.current ? { ...configRef.current, user: null, state: null, googleNonce: null } : null));
   }, [clearTrackCache, publishConfig, publishState]);
 
@@ -145,24 +128,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const result = await response.json().catch(() => ({ error: "요청을 완료하지 못했어요." })) as { error?: string };
     if (!response.ok) {
       if (response.status === 401 && epoch === authEpochRef.current && userRef.current) {
-        enterGuest();
+        enterSignedOut();
         toast("로그인이 만료됐어요. 다시 로그인해 주세요.");
       }
       throw Object.assign(new Error(result.error || "잠시 후 다시 시도해 주세요."), { status: response.status });
     }
-    if (path.split("?")[0] === "account/delete" && epoch === authEpochRef.current && userRef.current) enterGuest();
+    if (path.split("?")[0] === "account/delete" && epoch === authEpochRef.current && userRef.current) enterSignedOut();
     return result as T;
-  }, [enterGuest, toast]);
+  }, [enterSignedOut, toast]);
 
   const applyBootstrap = useCallback((next: BootstrapResponse, epoch: number, revision: number) => {
     if (!mountedRef.current || epoch !== authEpochRef.current) return;
     publishConfig(next);
+    setAuthError(null);
     const incoming = next.user && next.state && next.state.profile.id === next.user.id ? next : null;
     if (!incoming?.user || !incoming.state) {
-      if (userRef.current) {
-        enterGuest({ ...next, user: null, state: null });
-        toast("로그인이 만료됐어요. 다시 로그인해 주세요.");
-      } else if (!readyRef.current) restoreTrackCache("guest");
+      const expired = userRef.current !== null;
+      enterSignedOut({ ...next, user: null, state: null });
+      if (expired) toast("로그인이 만료됐어요. 다시 로그인해 주세요.");
       return;
     }
     const changed = incoming.user.id !== userRef.current?.id;
@@ -176,15 +159,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dataRevisionRef.current += 1;
     setUser(incoming.user);
     publishState(incoming.state);
-  }, [clearTrackCache, enterGuest, publishConfig, publishState, restoreTrackCache, toast]);
+  }, [clearTrackCache, enterSignedOut, publishConfig, publishState, restoreTrackCache, toast]);
 
   const refresh = useCallback((): Promise<void> => {
     const epoch = authEpochRef.current;
     const revision = dataRevisionRef.current;
     if (refreshRef.current?.epoch === epoch && refreshRef.current.revision === revision) return refreshRef.current.promise;
     const promise = (async () => {
-      const next = await api<BootstrapResponse>("bootstrap");
-      applyBootstrap(next, epoch, revision);
+      try {
+        const next = await api<BootstrapResponse>("bootstrap");
+        applyBootstrap(next, epoch, revision);
+      } catch (error) {
+        if (mountedRef.current && epoch === authEpochRef.current && (!userRef.current || !readyRef.current)) setAuthError("로그인 상태를 확인하지 못했어요. 연결을 확인하고 다시 시도해 주세요.");
+        throw error;
+      }
     })();
     refreshRef.current = { epoch, revision, promise };
     void promise.finally(() => { if (refreshRef.current?.promise === promise) refreshRef.current = null; }).catch(() => {});
@@ -194,10 +182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mountedRef.current = true;
     let live = true;
-    const snapshot = readGuestSnapshot();
-    guestSnapshotRef.current = snapshot;
-    publishState(snapshot);
-    void refresh().catch(() => { if (live && !userRef.current) restoreTrackCache("guest"); }).finally(() => {
+    void refresh().catch(() => {}).finally(() => {
       if (!live) return;
       readyRef.current = true;
       setReady(true);
@@ -208,15 +193,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (const timer of toastTimersRef.current) clearTimeout(timer);
       toastTimersRef.current.clear();
     };
-  }, [publishState, refresh, restoreTrackCache]);
+  }, [refresh]);
 
   const cacheTracks = useCallback((tracks: Track[]) => {
+    if (!userRef.current) return;
     for (const track of tracks.filter(isTrack)) {
       trackCacheRef.current.delete(track.id);
       trackCacheRef.current.set(track.id, track);
     }
     while (trackCacheRef.current.size > 200) trackCacheRef.current.delete(trackCacheRef.current.keys().next().value!);
-    try { sessionStorage.setItem(TRACK_CACHE_KEY, JSON.stringify({ owner: userRef.current?.id ?? "guest", tracks: [...trackCacheRef.current.values()] })); } catch { /* Cache is optional. */ }
+    try { sessionStorage.setItem(TRACK_CACHE_KEY, JSON.stringify({ owner: userRef.current.id, tracks: [...trackCacheRef.current.values()] })); } catch { /* Cache is optional. */ }
     if (mountedRef.current) setCacheRevision(value => value + 1);
   }, []);
 
@@ -225,11 +211,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return current.tracks.find(track => track.id === id)
       ?? current.friends.flatMap(friend => friend.tracks).find(track => track.id === id)
       ?? current.notifications.find(notice => notice.track?.id === id)?.track
-      ?? DEMO_TRACKS.find(track => track.id === id)
       ?? trackCacheRef.current.get(id);
   }, []);
 
-  const mutate = useCallback(async (path: string, payload: unknown, demo: (current: AppState) => AppState, message?: string): Promise<boolean> => {
+  const mutate = useCallback(async (path: string, payload: unknown, message?: string): Promise<boolean> => {
     if (!readyRef.current || actionRef.current) return false;
     const action = Symbol(path);
     actionRef.current = action;
@@ -238,22 +223,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBusy(path);
     try {
       const data = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
-      if (!userRef.current) {
-        if (data.expectedVersion !== undefined && data.expectedVersion !== stateRef.current.version) throw Object.assign(new Error("다른 화면에서 변경된 내용이 있어요. 초안을 유지한 채 최신 내용을 확인해 주세요."), { status: 409 });
-        const next = demo(structuredClone(stateRef.current));
-        if (next.profile.id !== "demo-me") throw new Error("체험용 방의 정보를 확인할 수 없어요.");
-        next.version = Math.max(stateRef.current.version + 1, next.version);
-        guestSnapshotRef.current = next;
-        publishState(next);
-        try { localStorage.setItem(DEMO_KEY, JSON.stringify(next)); } catch { /* The current session remains usable without persistent storage. */ }
-      } else {
-        const result = await api<{ state?: AppState }>(path, { expectedVersion: stateRef.current.version, ...data });
-        if (!mountedRef.current || epoch !== authEpochRef.current) return false;
-        if (result.state) {
-          userRef.current = result.state.profile;
-          setUser(result.state.profile);
-          publishState(result.state);
-        }
+      if (!userRef.current) throw Object.assign(new Error("Google 로그인 후 이용할 수 있어요."), { status: 401 });
+      const result = await api<{ state?: AppState }>(path, { expectedVersion: stateRef.current.version, ...data });
+      if (!mountedRef.current || epoch !== authEpochRef.current) return false;
+      if (result.state) {
+        userRef.current = result.state.profile;
+        setUser(result.state.profile);
+        publishState(result.state);
       }
       dataRevisionRef.current += 1;
       if (message) toast(message);
@@ -310,9 +286,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await api("auth/logout", {});
       if (!mountedRef.current || epoch !== authEpochRef.current) return false;
-      enterGuest();
+      enterSignedOut();
       toast("로그아웃했어요.");
-      void refresh().catch(() => {});
       return true;
     } catch (error) {
       toast(error instanceof Error ? error.message : "로그아웃하지 못했어요.", true);
@@ -320,7 +295,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       if (actionRef.current === action) { actionRef.current = null; if (mountedRef.current) setBusy(""); }
     }
-  }, [api, enterGuest, refresh, toast]);
+  }, [api, enterSignedOut, toast]);
 
   const loadBlocked = useCallback(async (): Promise<void> => {
     if (!userRef.current) { if (mountedRef.current) setBlockedUsers([]); return; }
@@ -336,7 +311,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const presence = (active: boolean) => {
       if (userRef.current?.id !== owner || epoch !== authEpochRef.current) return;
       void fetch("/api/presence", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active }), keepalive: true }).then(response => {
-        if (response.status === 401 && epoch === authEpochRef.current) { enterGuest(); toast("로그인이 만료됐어요. 다시 로그인해 주세요."); }
+        if (response.status === 401 && epoch === authEpochRef.current) { enterSignedOut(); toast("로그인이 만료됐어요. 다시 로그인해 주세요."); }
       }).catch(() => {});
     };
     const update = () => {
@@ -353,31 +328,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", update);
       window.removeEventListener("pagehide", hide);
     };
-  }, [enterGuest, ready, refresh, toast, user?.id]);
+  }, [enterSignedOut, ready, refresh, toast, user?.id]);
 
   useEffect(() => {
     const restore = (event: PageTransitionEvent) => {
       if (!event.persisted || !mountedRef.current) return;
-      const snapshot = readGuestSnapshot();
-      guestSnapshotRef.current = snapshot;
+      readyRef.current = false;
+      setReady(false);
       dataRevisionRef.current += 1;
       const owner = userRef.current?.id;
       const epoch = authEpochRef.current;
-      if (!owner) {
-        publishState(snapshot);
-        restoreTrackCache("guest");
-      }
       void refresh().then(() => {
         if (owner && userRef.current?.id === owner && epoch === authEpochRef.current && document.visibilityState === "visible") {
           return api("presence", { active: true }).then(() => {});
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        if (mountedRef.current) { readyRef.current = true; setReady(true); }
+      });
     };
     window.addEventListener("pageshow", restore);
     return () => window.removeEventListener("pageshow", restore);
-  }, [api, publishState, refresh, restoreTrackCache]);
+  }, [api, refresh]);
 
-  const value = useMemo<AppContextValue>(() => ({ state, user, guest: !user, ready, config, busy, api, mutate, toast, refresh, login, logout, cacheTracks, resolveTrack, blockedUsers, loadBlocked, setBlockedUsers }), [state, user, ready, config, busy, api, mutate, toast, refresh, login, logout, cacheTracks, resolveTrack, blockedUsers, loadBlocked, cacheRevision]);
+  const value = useMemo<AppContextValue>(() => ({ state, user, authError, ready, config, busy, api, mutate, toast, refresh, login, logout, cacheTracks, resolveTrack, blockedUsers, loadBlocked, setBlockedUsers }), [state, user, authError, ready, config, busy, api, mutate, toast, refresh, login, logout, cacheTracks, resolveTrack, blockedUsers, loadBlocked, cacheRevision]);
 
   return <AppContext.Provider value={value}>{children}<div className="toast-stack" role="status" aria-live="polite">{notices.map(notice => <div className={`toast${notice.error ? " error" : ""}`} key={notice.id}>{notice.message}</div>)}</div></AppContext.Provider>;
 }

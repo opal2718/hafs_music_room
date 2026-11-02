@@ -6,7 +6,7 @@ import { Check, Headphones, Info, LoaderCircle, Music2, RotateCcw, X } from "luc
 import { useApp } from "./app-provider";
 import { ScreenHeader } from "./mobile-ui";
 import { RoomScene } from "./room-scene";
-import { DEFAULT_ROOM, type AppState, type RoomConfig, type Track } from "@/lib/types";
+import { DEFAULT_ROOM, type RoomConfig, type Track } from "@/lib/types";
 
 type DecoCategory = "wall" | "floor" | "poster" | "chair" | "shelf" | "rug" | "music";
 type DecoOption = { value: string; label: string; color: string };
@@ -130,7 +130,6 @@ function useRoomDraft() {
     const saved = await app.mutate(
       "room",
       { room: nextRoom, expectedVersion: startVersion },
-      (state: AppState) => ({ ...state, room: nextRoom }),
       "새로운 모습으로 저장했어요.",
     );
     if (saved) {
