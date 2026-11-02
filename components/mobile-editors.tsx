@@ -2,20 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAppNavigation } from "./app-link";
-import { Check, Headphones, Info, LoaderCircle, Music2, Plus, RotateCcw, X } from "lucide-react";
+import { Check, Headphones, Info, LoaderCircle, Music2, RotateCcw, X } from "lucide-react";
 import { useApp } from "./app-provider";
-import { ScreenHeader, Cover } from "./mobile-ui";
+import { ScreenHeader } from "./mobile-ui";
 import { RoomScene } from "./room-scene";
-import { AlbumArt } from "./album-art";
-import { DEFAULT_ROOM, type AppState, type RoomConfig } from "@/lib/types";
+import { DEFAULT_ROOM, type AppState, type RoomConfig, type Track } from "@/lib/types";
 
 type DecoCategory = "wall" | "floor" | "poster" | "chair" | "shelf" | "rug" | "music";
-type DecoOption = { value: string; label: string; color: string; seed?: number };
+type DecoOption = { value: string; label: string; color: string };
 
 const ROOM_CATEGORIES: { key: DecoCategory; label: string }[] = [
   { key: "wall", label: "벽지" },
   { key: "floor", label: "바닥" },
-  { key: "poster", label: "벽 장식" },
+  { key: "poster", label: "액자" },
   { key: "chair", label: "의자" },
   { key: "shelf", label: "선반" },
   { key: "rug", label: "러그" },
@@ -35,9 +34,9 @@ const ROOM_OPTIONS: Record<Exclude<DecoCategory, "music" | "shelf">, DecoOption[
     { value: "ash", label: "라이트 애쉬", color: "#d3c2a5" },
   ],
   poster: [
-    { value: "indie", label: "인디 컬렉션", color: "#d8c7a8", seed: 1 },
-    { value: "jazz", label: "재즈의 밤", color: "#5e716c", seed: 7 },
-    { value: "nature", label: "초록의 계절", color: "#a2ae93", seed: 2 },
+    { value: "indie", label: "오크 액자", color: "#a47d55" },
+    { value: "jazz", label: "월넛 액자", color: "#574536" },
+    { value: "nature", label: "세이지 액자", color: "#74816d" },
   ],
   chair: [
     { value: "walnut", label: "월넛 브라운", color: "#806044" },
@@ -145,7 +144,7 @@ function useRoomDraft() {
 }
 
 function ItemPreview({ category, option }: { category: Exclude<DecoCategory, "music" | "shelf">; option: DecoOption }) {
-  if (category === "poster") return <span className="deco-swatch mini-art" style={{ background: "#eae1d2" }}><AlbumArt seed={option.seed} size={68} title={option.label} /></span>;
+  if (category === "poster") return <span className="deco-swatch mini-art" style={{ background: "#eae1d2" }}><svg viewBox="0 0 100 100" width="68" height="68" aria-hidden="true"><rect x="9" y="6" width="82" height="88" rx="1" fill={option.color} stroke="#76563e" strokeWidth="1.5" /><rect x="15" y="12" width="70" height="76" fill="#f4ebd9" /><rect x="20" y="17" width="60" height="60" fill="#fffaf0" /></svg></span>;
   return <span className="deco-swatch" style={{ background: category === "chair" || category === "rug" ? "#eee7da" : option.color }}>
     <svg viewBox="0 0 100 80" aria-hidden="true" style={{ width: "100%", height: "100%" }}>
       {category === "wall" && <><path d="M12 22 50 5l38 17v39L50 78 12 61Z" fill={option.color} /><path d="M50 5v40L12 61m38-16 38 16" fill="none" stroke="#776653" strokeOpacity=".2" /><path d="m12 61 38-16 38 16-38 17Z" fill="#b59874" /><rect x="27" y="29" width="12" height="17" fill="#f7f0df" transform="skewY(-25)" /></>}
@@ -153,6 +152,14 @@ function ItemPreview({ category, option }: { category: Exclude<DecoCategory, "mu
       {category === "rug" && <><path d="m8 43 42-24 42 24-42 24Z" fill={option.color} stroke="#9b8b70" strokeWidth="1" /><path d="m19 43 31-17 31 17-31 17Z" fill="none" stroke="#fff9ed" strokeWidth="2" opacity=".6" /><path d="m8 43-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2" stroke="#a59479" strokeWidth="1" /></>}
       {category === "chair" && <><ellipse cx="51" cy="68" rx="29" ry="6" fill="#5c4733" opacity=".1" /><path d="M28 49v15m40-15v15" stroke="#6e513b" strokeWidth="3" /><path d="m26 39 24-12 27 14-27 15Z" fill={option.color} /><path d="m50 56 27-15v17L50 72 26 58V41Z" fill={option.color} stroke="#5d4937" strokeWidth="1" /><path d="M50 19 62 14l20 11v34l-11 6-21-12Z" fill={option.color} stroke="#5d4937" strokeWidth="1.2" /><path d="m51 20 20 11v32L51 53Z" fill="#ffffff" opacity=".16" /><path d="m20 37 9-5 12 6v23l-9 5-12-7Z" fill={option.color} stroke="#5d4937" strokeWidth="1.2" /><path d="m53 54 23-12 10 6-24 12Z" fill={option.color} stroke="#5d4937" strokeWidth="1.2" /></>}
     </svg>
+  </span>;
+}
+
+function WallArtwork({ track }: { track?: Track }) {
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const source = track?.artwork;
+  return <span style={{ display: "block", width: "100%", height: "100%", padding: 4, background: "#a47d55", border: "1px solid #a88a66" }}>
+    {source && source !== failedSource ? <img src={source} alt={`${track.album || track.title} 앨범 커버`} loading="lazy" onError={() => setFailedSource(source)} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain", background: "#fffaf0" }} /> : <span aria-hidden="true" style={{ display: "block", width: "100%", height: "100%", background: "#fffaf0" }} />}
   </span>;
 }
 
@@ -183,7 +190,7 @@ export function HomeDecoScreen() {
     <ScreenHeader title="방 꾸미기" backHref="/home" onBack={editor.goHome} />
     {!editor.loaded ? <div className="loading-state" role="status"><LoaderCircle size={25} className="loading-spinner" /><span>나의 방을 불러오는 중이에요.</span></div> : <>
       <div className="screen-body">
-        <div className="deco-preview"><RoomScene room={editor.draft} onSlotClick={(slot) => { setCategory("music"); setSelectedSlot(slot); }} /></div>
+        <div className="deco-preview"><RoomScene room={editor.draft} tracks={editor.state.tracks} onSlotClick={(slot) => { setCategory("music"); setSelectedSlot(slot); }} /></div>
         <div className="deco-categories" role="tablist" aria-label="방 꾸미기 항목">{ROOM_CATEGORIES.map((item) => <button type="button" key={item.key} role="tab" aria-selected={category === item.key} className={`deco-category ${category === item.key ? "active" : ""}`} onClick={() => setCategory(item.key)}>{item.label}</button>)}</div>
         {category === "shelf" ? <>
           <div className="deco-grid"><div className="deco-item selected"><span className="deco-swatch" style={{ background: "#eee7da" }}><svg viewBox="0 0 100 80" style={{ width: "100%", height: "100%" }} aria-hidden="true"><path d="M12 47h76v8H12Z" fill="#a47b53" /><path d="m12 47 8-5h76l-8 5Z" fill="#c9a67e" /><path d="M24 55v12m52-12v12" stroke="#9b7955" strokeWidth="3" /><path d="M27 25h7v22h-7zm8-6h9v28h-9zm11 11h6v17h-6z" fill="#9fa48a" /><path d="m57 23 8-2 6 24-8 2Z" fill="#bb8e6d" /></svg></span><span className="deco-item-label">기본 우드 선반</span><span className="deco-check"><Check size={13} /></span></div></div>
@@ -192,10 +199,10 @@ export function HomeDecoScreen() {
           <p className="deco-note"><Music2 size={15} />벽의 자리를 고르고 내 음악을 연결해 보세요.</p>
           <div className="deco-slot-grid" role="group" aria-label="벽 음악 자리">{Array.from({ length: 6 }, (_, index) => {
             const track = editor.state.tracks.find((item) => item.id === editor.draft.slotTracks?.[index]);
-            return <button type="button" key={index} className={`deco-slot ${selectedSlot === index ? "selected" : ""}`} aria-pressed={selectedSlot === index} aria-label={`${index + 1}번째 자리${track ? `: ${track.title}` : ": 연결된 음악 없음"}`} onClick={() => setSelectedSlot(index)}><span className="mini-art">{track ? <Cover track={track} /> : <Plus size={23} />}</span><span>{index + 1}번</span></button>;
+            return <button type="button" key={index} className={`deco-slot ${selectedSlot === index ? "selected" : ""}`} aria-pressed={selectedSlot === index} aria-label={`${index + 1}번째 자리${track ? `: ${track.title}` : ": 연결된 음악 없음"}`} onClick={() => setSelectedSlot(index)}><span className="mini-art"><WallArtwork track={track} /></span><span>{index + 1}번</span></button>;
           })}</div>
           <div className="deco-note" style={{ justifyContent: "space-between", alignItems: "center" }}><span>{selectedSlot + 1}번 자리 · {selectedTrack?.title ?? (slotTrackId ? "다시 연결할 곡을 골라주세요" : "아직 비어 있어요")}</span><button type="button" className="btn ghost" disabled={!slotTrackId || !!editor.busy} onClick={() => connectTrack(null)}><X size={13} />연결 해제</button></div>
-          {editor.state.tracks.length ? <div className="deco-grid">{editor.state.tracks.map((track) => <button type="button" key={track.id} disabled={!!editor.busy} aria-pressed={slotTrackId === track.id} className={`deco-item ${slotTrackId === track.id ? "selected" : ""}`} onClick={() => connectTrack(track.id)}><span className="deco-swatch mini-art"><Cover track={track} /></span><span className="deco-item-label">{track.title}</span><span className="deco-item-label" style={{ opacity: .65, fontSize: 10 }}>{track.artist}</span>{slotTrackId === track.id && <span className="deco-check"><Check size={13} /></span>}</button>)}</div> : <p className="deco-note">내 음악에 곡을 저장하면 벽에 연결할 수 있어요.</p>}
+          {editor.state.tracks.length ? <div className="deco-grid">{editor.state.tracks.map((track) => <button type="button" key={track.id} disabled={!!editor.busy} aria-pressed={slotTrackId === track.id} className={`deco-item ${slotTrackId === track.id ? "selected" : ""}`} onClick={() => connectTrack(track.id)}><span className="deco-swatch mini-art"><WallArtwork track={track} /></span><span className="deco-item-label">{track.title}</span><span className="deco-item-label" style={{ opacity: .65, fontSize: 10 }}>{track.artist}</span>{slotTrackId === track.id && <span className="deco-check"><Check size={13} /></span>}</button>)}</div> : <p className="deco-note">내 음악에 곡을 저장하면 벽에 연결할 수 있어요.</p>}
         </> : <div className="deco-grid">{ROOM_OPTIONS[category].map((option) => <button type="button" key={option.value} disabled={!!editor.busy} aria-pressed={editor.draft[category] === option.value} className={`deco-item ${editor.draft[category] === option.value ? "selected" : ""}`} onClick={() => editor.setDraft((current) => ({ ...current, [category]: option.value }))}><ItemPreview category={category} option={option} /><span className="deco-item-label">{option.label}</span>{editor.draft[category] === option.value && <span className="deco-check"><Check size={13} /></span>}</button>)}</div>}
         <p className="deco-note"><Info size={14} />마음에 드는 것만 바꿔도 좋아요. 저장하면 내 방에 반영돼요.</p>
         <button type="button" className="btn ghost" disabled={!!editor.busy} onClick={editor.loadSaved}><RotateCcw size={13} />저장된 모습 불러오기</button>

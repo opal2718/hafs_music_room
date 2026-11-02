@@ -63,4 +63,4 @@ Google 로그인 설정 전에는 체험 모드로 화면을 사용할 수 있�
 - [Google 웹 설정 안내](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
 - [Apple 검색 API와 사용 조건](https://performance-partners.apple.com/search-api)
 
-음악 검색 결과는 Apple iTunes Search API의 한국 스토어를 우선 조회하고, 정상 응답에 결과가 없을 때 미국 카탈로그로 검색합니다. 일부 곡의 제공 여부는 서비스의 국가·지역에 따라 달라집니다. 앱은 미리 듣기 오디오를 재생하지 않으며, 곡과 커버 옆의 원본 서비스 링크에서 감상하도록 연결합니다. 커버는 방 장식에 사용하지 않습니다.
+음악 검색 결과는 Apple iTunes Search API의 한국 스토어를 우선 조회하고, 결과가 없거나 연결에 실패하면 미국 카탈로그로 검색합니다. 일부 곡의 제공 여부는 서비스의 국가·지역에 따라 달라집니다. 앱은 미리 듣기 오디오를 재생하지 않으며, 곡과 커버 옆의 원본 서비스 링크에서 감상하도록 연결합니다. 벽 액자에는 사용자가 연결한 곡의 앨범 커버를 표시하며, 음악을 선택하지 않은 액자는 비워둡니다.

@@ -1,7 +1,7 @@
 "use client";
 
-import { useId } from "react";
-import { AlbumArtContent, artworkSeed } from "./album-art";
+import { useId, useState } from "react";
+import type { Track } from "@/lib/types";
 
 export type RoomConfig = {
   wall?: string;
@@ -11,10 +11,12 @@ export type RoomConfig = {
   poster?: string;
   head?: string;
   accessory?: string;
+  slotTracks?: (string | null)[];
 };
 
 export type RoomSceneProps = {
   room?: RoomConfig;
+  tracks?: Track[];
   compact?: boolean;
   onSlotClick?: (slot: number) => void;
   className?: string;
@@ -39,32 +41,37 @@ function shade(hex: string, amount: number) {
   return `#${[0, 2, 4].map((index) => Math.max(0, Math.min(255, parseInt(plain.slice(index, index + 2), 16) + amount)).toString(16).padStart(2, "0")).join("")}`;
 }
 
-function Poster({ slot, seed, onClick, small = false }: { slot: number; seed: number; onClick?: (slot: number) => void; small?: boolean }) {
+function Poster({ slot, track, frame, onClick, small = false }: { slot: number; track?: Track; frame: string; onClick?: (slot: number) => void; small?: boolean }) {
   const width = small ? 76 : 86;
-  const title = `벽 음악 포스터 ${slot + 1} ${onClick ? "열기" : ""}`;
+  const [failedArtwork, setFailedArtwork] = useState<string | null>(null);
+  const artwork = track?.artwork && track.artwork !== failedArtwork ? track.artwork : undefined;
+  const title = `${slot + 1}번 액자${track ? `: ${track.title} · ${track.artist}${artwork ? "" : " · 앨범 커버 없음"}` : ": 비어 있음"}`;
   return <g className={onClick ? "room-poster interactive-poster" : "room-poster"} role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} aria-label={title} style={{ cursor: onClick ? "pointer" : undefined }} onClick={() => onClick?.(slot)} onKeyDown={(event) => { if (onClick && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onClick(slot); } }}>
     <title>{title}</title>
     <rect x="2" y="3" width={width} height={width + 8} rx="1" fill="#6b4932" opacity=".13" />
-    <rect width={width} height={width + 8} rx="1" fill="#a47d55" stroke="#76563e" strokeWidth="1.5" />
+    <rect width={width} height={width + 8} rx="1" fill={frame} stroke={shade(frame, -30)} strokeWidth="1.5" />
     <rect x="4" y="4" width={width - 8} height={width} fill="#f4ebd9" />
-    <svg x="8" y="8" width={width - 16} height={width - 16} viewBox="0 0 100 100" aria-hidden="true"><AlbumArtContent seed={seed} /></svg>
-    <path d={`M8 ${width - 2}h${width - 16}`} stroke="#d2c1a4" strokeWidth=".8" />
+    {artwork && <image href={artwork} x="8" y="8" width={width - 16} height={width - 16} preserveAspectRatio="xMidYMid meet" aria-hidden="true" onError={() => setFailedArtwork(artwork)} />}
   </g>;
 }
 
-export function RoomScene({ room = {}, compact = false, onSlotClick, className }: RoomSceneProps) {
+export function RoomScene({ room = {}, tracks = [], compact = false, onSlotClick, className }: RoomSceneProps) {
   const id = `room${useId().replace(/:/g, "")}`;
   const wall = color(room.wall, "#eee5d6");
   const floor = color(room.floor, "#b98c64");
   const rug = color(room.rug, "#d1bca0");
   const chair = color(room.chair, "#87644c");
   const head = color(room.head, "#fff9eb");
-  const posterSeed = artworkSeed(room.poster ?? "warm") % 10;
+  const frame = ({ indie: "#a47d55", jazz: "#574536", nature: "#74816d" } as Record<string, string>)[room.poster ?? "indie"] ?? "#a47d55";
+  const poster = (slot: number, small = false) => {
+    const track = tracks.find(item => item.id === room.slotTracks?.[slot]);
+    return <Poster key={`${slot}:${track?.id ?? ""}:${track?.artwork ?? ""}`} slot={slot} track={track} frame={frame} onClick={onSlotClick} small={small} />;
+  };
   const accessory = room.accessory ?? "headphones";
 
   return <svg viewBox="0 0 900 650" className={className} role={onSlotClick ? "group" : "img"} aria-labelledby={`${id}-title ${id}-description`} style={{ width: "100%", height: "auto", display: "block", overflow: "visible" }}>
     <title id={`${id}-title`}>음악 취향이 머무는 나의 작은 방</title>
-    <desc id={`${id}-description`}>따뜻한 나무 바닥과 두 벽의 음악 포스터, 레코드 플레이어와 식물, 러그 위 의자에서 쉬는 둥근 캐릭터가 있는 등각투영 방입니다.</desc>
+    <desc id={`${id}-description`}>따뜻한 나무 바닥과 두 벽의 액자, 레코드 플레이어와 식물, 러그 위 의자에서 쉬는 둥근 캐릭터가 있는 등각투영 방입니다. 음악을 연결한 액자에는 해당 앨범 커버를 표시합니다.</desc>
     <defs>
       <linearGradient id={`${id}-left-wall`} x1="0" y1="0" x2="1" y2="1"><stop stopColor={shade(wall, 7)} /><stop offset="1" stopColor={shade(wall, -9)} /></linearGradient>
       <linearGradient id={`${id}-right-wall`} x1="1" y1="0" x2="0" y2="1"><stop stopColor={shade(wall, 17)} /><stop offset="1" stopColor={wall} /></linearGradient>
@@ -103,18 +110,18 @@ export function RoomScene({ room = {}, compact = false, onSlotClick, className }
       <path d="m133 411 317-156 317 156" fill="none" stroke="#d0ad86" strokeWidth="4" />
       <path d="m133 426 317-156 317 156" fill="none" stroke="#79573e" strokeWidth="2" opacity=".5" />
 
-      {/* Six independent original music posters follow the wall perspective. */}
+      {/* Six frames display only their assigned song’s album cover; unassigned frames stay empty. */}
       <g transform="matrix(1 -.492 0 1 125 195)">
-        <g transform="translate(25 32)"><Poster slot={0} seed={posterSeed} onClick={onSlotClick} /></g>
-        <g transform="translate(125 33)"><Poster slot={1} seed={posterSeed + 2} onClick={onSlotClick} /></g>
-        <g transform="translate(226 32)"><Poster slot={2} seed={posterSeed + 4} onClick={onSlotClick} small /></g>
+        <g transform="translate(25 32)">{poster(0)}</g>
+        <g transform="translate(125 33)">{poster(1)}</g>
+        <g transform="translate(226 32)">{poster(2, true)}</g>
         <path d="M32 162h59m-59 6h39" stroke="#a19077" strokeWidth="1.5" opacity=".45" />
         <circle cx="124" cy="167" r="12" fill="#b9a280" opacity=".35" />
       </g>
       <g transform="matrix(1 .492 0 1 450 35)">
-        <g transform="translate(23 34)"><Poster slot={3} seed={posterSeed + 1} onClick={onSlotClick} small /></g>
-        <g transform="translate(122 34)"><Poster slot={4} seed={posterSeed + 3} onClick={onSlotClick} /></g>
-        <g transform="translate(224 34)"><Poster slot={5} seed={posterSeed + 5} onClick={onSlotClick} small /></g>
+        <g transform="translate(23 34)">{poster(3, true)}</g>
+        <g transform="translate(122 34)">{poster(4)}</g>
+        <g transform="translate(224 34)">{poster(5, true)}</g>
       </g>
 
       {/* A little floating shelf and records on the right wall. */}

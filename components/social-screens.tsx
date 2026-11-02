@@ -104,7 +104,7 @@ export function FriendProfileScreen() {
       <div className="friend-profile-head"><Avatar color={friend.avatarColor} size={56} room={friend.privateRoom ? undefined : friend.room} /><div><h2>{friend.name}</h2><p>@{friend.handle}</p></div></div>
       {!friend.privateRoom && <p className="friend-bio">{friend.bio || "좋아하는 음악을 천천히 모으는 중이에요."}</p>}
       {friend.privateRoom ? <EmptyState title="이 방은 지금 비공개예요" body="친구가 방을 공개하면 다시 놀러오세요."><LockKeyhole size={23} /></EmptyState> : <>
-        <div className="friend-room-preview"><RoomScene room={friend.room} compact /><Link className="friend-room-link" href={`${profilePath}/room`}>방 구경하기<ArrowUpRight size={15} /></Link></div>
+        <div className="friend-room-preview"><RoomScene room={friend.room} tracks={friend.tracks} compact /><Link className="friend-room-link" href={`${profilePath}/room`}>방 구경하기<ArrowUpRight size={15} /></Link></div>
         <section className="friend-profile-playlist"><h2 className="section-heading">플레이리스트 <span>{friend.tracks.length}</span></h2>{friend.tracks.length ? <CoverStrip tracks={friend.tracks.slice(0, 6)} from={profilePath} /> : <p className="friend-bio">아직 플레이리스트를 채우는 중이에요.</p>}</section>
       </>}
       <Link href={`${profilePath}/recommend`} className="btn primary friend-recommend-btn"><Music2 size={17} />음악 추천하기</Link>
@@ -135,7 +135,7 @@ export function FriendRoomScreen() {
   return <section>
     <ScreenHeader title={`${friend.name}의 방`} backHref={profilePath} />
     {friend.privateRoom ? <div className="screen-body"><EmptyState title="지금은 친구만의 시간이에요" body="비공개인 방과 음악은 볼 수 없어요." /></div> : <>
-      <div className="friend-full-room"><RoomScene room={friend.room} onSlotClick={openSlot} /></div>
+      <div className="friend-full-room"><RoomScene room={friend.room} tracks={friend.tracks} onSlotClick={openSlot} /></div>
       <div className="screen-body">
         {featured && <Link className="mini-player" href={trackPath(featured.id, roomPath)} onClick={() => cacheTracks([featured])}><Cover track={featured} /><span className="mini-player-info"><span>친구의 대표곡</span><strong>{featured.title}</strong><span>{featured.artist}</span></span><Music2 size={17} /><ChevronRight size={15} /></Link>}
         <div className="friend-room-tabs" role="tablist" aria-label="친구 방 정보"><button id="friend-playlist-tab" type="button" role="tab" aria-selected={tab === "playlist"} aria-controls="friend-playlist-panel" className={tab === "playlist" ? "active" : ""} onClick={() => setTab("playlist")}>플레이리스트</button><button id="friend-about-tab" type="button" role="tab" aria-selected={tab === "about"} aria-controls="friend-about-panel" className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}>소개</button></div>
