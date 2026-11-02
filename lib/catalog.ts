@@ -1,7 +1,7 @@
 import type { Track } from "./types";
 
 type AppleSong = { trackId?: number; trackName?: string; artistName?: string; collectionName?: string; artworkUrl100?: string; trackViewUrl?: string; kind?: string };
-type Options = { signal?: AbortSignal };
+type Options = { signal?: AbortSignal; request?: (url: URL, signal?: AbortSignal) => Promise<unknown> };
 const cache = new Map<string, { expires: number; tracks: Track[] }>();
 const lookupCache = new Map<string, { expires: number; track: Track | null }>();
 const CACHE_MS = 5 * 60_000;
@@ -18,26 +18,35 @@ function toTrack(song: AppleSong): Track | null {
   return { id: `apple:${song.trackId}`, title: song.trackName, artist: song.artistName, album: song.collectionName ?? "", artwork: song.artworkUrl100, url: song.trackViewUrl, seed: song.trackId % 24 };
 }
 
-async function fetchApple(url: URL, { signal }: Options): Promise<AppleSong[]> {
-  signal?.throwIfAborted();
+function checkAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("The request was aborted.", "AbortError");
+}
+
+async function fetchApple(url: URL, options: Options): Promise<AppleSong[]> {
+  const { signal } = options;
+  checkAborted(signal);
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", abort, { once: true });
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 10_000);
   try {
-    const response = await fetch(url.toString(), {
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new CatalogError("Apple 음악 검색에 잠시 연결할 수 없어요. 잠시 후 다시 시도해 주세요.", "APPLE_HTTP_ERROR", response.status);
-    let data: { results?: AppleSong[] };
-    try { data = await response.json(); }
-    catch { throw new CatalogError("Apple 음악 검색 결과를 확인하지 못했어요. 다시 검색해 주세요.", "APPLE_INVALID_RESPONSE"); }
-    if (!data || !Array.isArray(data.results)) throw new CatalogError("Apple 음악 검색 결과를 확인하지 못했어요. 다시 검색해 주세요.", "APPLE_INVALID_RESPONSE");
-    return data.results;
+    let data: unknown;
+    if (options.request) {
+      data = await options.request(url, controller.signal);
+    } else {
+      const response = await fetch(url.toString(), {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new CatalogError("Apple 음악 검색에 잠시 연결할 수 없어요. 잠시 후 다시 시도해 주세요.", "APPLE_HTTP_ERROR", response.status);
+      try { data = await response.json(); }
+      catch { throw new CatalogError("Apple 음악 검색 결과를 확인하지 못했어요. 다시 검색해 주세요.", "APPLE_INVALID_RESPONSE"); }
+    }
+    if (!data || typeof data !== "object" || !Array.isArray((data as { results?: unknown }).results)) throw new CatalogError("Apple 음악 검색 결과를 확인하지 못했어요. 다시 검색해 주세요.", "APPLE_INVALID_RESPONSE");
+    return (data as { results: AppleSong[] }).results;
   } catch (error) {
-    signal?.throwIfAborted();
+    checkAborted(signal);
     if (error instanceof CatalogError) throw error;
     throw new CatalogError(timedOut ? "음악 검색이 지연되고 있어요. 다시 검색해 주세요." : "Apple 음악 검색에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.", timedOut ? "APPLE_TIMEOUT" : "APPLE_NETWORK_ERROR");
   } finally {
@@ -54,7 +63,7 @@ async function fromStores(urlFor: (country: string) => URL, options: Options): P
       const tracks = songs.map(toTrack).filter((track): track is Track => track !== null);
       if (tracks.length) return tracks;
     } catch (error) {
-      options.signal?.throwIfAborted();
+      checkAborted(options.signal);
       failure = error;
     }
   }
@@ -64,7 +73,7 @@ async function fromStores(urlFor: (country: string) => URL, options: Options): P
 }
 
 export async function searchCatalog(query: string, options: Options = {}): Promise<Track[]> {
-  options.signal?.throwIfAborted();
+  checkAborted(options.signal);
   const term = query.trim().slice(0, 100);
   if (term.length < 2) return [];
   const key = term.toLocaleLowerCase();
@@ -81,7 +90,7 @@ export async function searchCatalog(query: string, options: Options = {}): Promi
 }
 
 export async function lookupTrack(id: string, options: Options = {}): Promise<Track | null> {
-  options.signal?.throwIfAborted();
+  checkAborted(options.signal);
   if (!/^apple:\d{1,20}$/.test(id)) throw new Error("지원하지 않는 곡 ID예요.");
   const cached = lookupCache.get(id);
   if (cached && cached.expires > Date.now()) return cached.track;

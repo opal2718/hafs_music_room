@@ -16,7 +16,7 @@ async function modules() {
   const catalogUrl = sourceModule("catalog");
   return {
     catalog: await import(catalogUrl),
-    client: await import(sourceModule("music-client", { "./catalog": catalogUrl })),
+    client: await import(sourceModule("music-client", { "./catalog": catalogUrl, "./apple-jsonp": `data:text/javascript;base64,${Buffer.from('export const fetchAppleJsonp = async (url, signal) => (await fetch(url.toString(), { signal })).json();').toString("base64")}` })),
   };
 }
 const song = { kind: "song", trackId: 123, trackName: "A song", artistName: "An artist", collectionName: "An album", trackViewUrl: "https://music.apple.com/us/album/test/123" };
@@ -121,4 +121,13 @@ test("expired login never falls back to Apple catalog requests", async t => {
   await assert.rejects(client.searchMusic("artist"), error => error.status === 401);
   await assert.rejects(client.lookupMusic("apple:123"), error => error.status === 401);
   assert.equal(calls, 2);
+});
+
+
+test("older Safari abort signals do not need throwIfAborted", async t => {
+  const { client } = await modules();
+  const controller = new AbortController();
+  Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
+  t.mock.method(globalThis, "fetch", async () => json({ tracks: [{ id: "apple:123" }] }));
+  assert.equal((await client.searchMusic("artist", controller.signal))[0].id, "apple:123");
 });
