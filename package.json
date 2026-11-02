@@ -17,7 +17,7 @@
     "db:migrate": "node scripts/cloudflare.mjs wrangler d1 migrations apply DB --remote --config wrangler.jsonc",
     "deploy": "npm run db:migrate && node scripts/cloudflare.mjs wrangler deploy --config dist/server/wrangler.json",
     "deploy:check": "node scripts/cloudflare.mjs wrangler deploy --config dist/server/wrangler.json --dry-run",
-    "test:music": "node --test tests/music.test.mjs tests/apple-jsonp.test.mjs",
+    "test:music": "node --test tests/music.test.mjs tests/apple-jsonp.test.mjs tests/music-platforms.test.mjs",
     "test:auth": "node --test tests/auth.test.mjs"
   },
   "dependencies": {

@@ -227,6 +227,10 @@ input::placeholder, textarea::placeholder { color: #b2a28e; }
 .detail-buttons { display: flex; flex-direction: column; gap: 9px; margin-top: 30px; }
 .detail-buttons .btn { width: 100%; }
 .platform-search-hint { margin: 0 0 4px; color: #95734d; font-size: 10px; line-height: 1.6; }
+.platform-search-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid #e4dac8; border-radius: 8px; text-align: left; }
+.platform-search-copy > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 11px; user-select: text; }
+.platform-search-copy .btn { width: auto; flex-shrink: 0; }
+.platform-search-copy > p { flex-basis: 100%; margin: 0; color: #95734d; font-size: 10px; line-height: 1.6; }
 
 /* Friends and their separate profile and room screens. */
 .friend-list { margin-top: 5px; }
