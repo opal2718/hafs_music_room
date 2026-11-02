@@ -7,6 +7,7 @@ import { Check, Info, LoaderCircle, Plus, Search, X } from "lucide-react";
 import { useApp } from "./app-provider";
 import { EmptyState, ScreenHeader, TrackRow } from "./mobile-ui";
 import { DEMO_TRACKS } from "@/lib/demo";
+import { searchMusic } from "@/lib/music-client";
 import type { Track } from "@/lib/types";
 
 function SongPicker({recipientId}:{recipientId?:string}) {
@@ -20,7 +21,7 @@ function SongPicker({recipientId}:{recipientId?:string}) {
   useEffect(()=>{
     if(query.trim().length<2){setTracks([]);setLoading(false);setError("");return;}
     const controller=new AbortController();let live=true;setLoading(true);setError("");
-    const timer=setTimeout(async()=>{try{const response=await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`,{signal:controller.signal});const data=await response.json() as {tracks?:Track[];error?:string};if(!response.ok)throw new Error(data.error||"검색을 불러올 수 없어요.");if(live){setTracks(data.tracks||[]);cacheTracks(data.tracks||[]);}}catch(e){if(live&&!controller.signal.aborted){setTracks([]);setError(e instanceof Error?e.message:"검색을 불러올 수 없어요.");}}finally{if(live)setLoading(false);}},300);
+    const timer=setTimeout(async()=>{try{const results=await searchMusic(query.trim(),controller.signal);if(live){setTracks(results);cacheTracks(results);}}catch(e){if(live&&!controller.signal.aborted){setTracks([]);setError(e instanceof Error?e.message:"검색을 불러올 수 없어요.");}}finally{if(live)setLoading(false);}},500);
     return()=>{live=false;clearTimeout(timer);controller.abort();};
   },[query,retry,cacheTracks]);
   async function choose(track:Track){

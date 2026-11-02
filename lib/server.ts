@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { lookupTrack, searchCatalog } from "./catalog";
+import { CatalogError, lookupTrack, searchCatalog } from "./catalog";
 import { DEFAULT_ROOM, type AppNotification, type AppState, type Friend, type FriendRequest, type RoomConfig, type Track, type UserProfile } from "./types";
 
 type UserRow = { id: string; google_sub: string; handle: string; friend_code: string; name: string; bio: string; avatar_color: string; room_json: string; tracks_json: string; featured_id: string | null; settings_json: string; version: number; created_at: string };
@@ -366,6 +366,10 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     return response({ state: await getState(user) });
   } catch (error) {
     if (error instanceof ApiError) return response({ error: error.message }, error.status);
+    if (error instanceof CatalogError) {
+      console.error("Apple catalog unavailable", { code: error.code, upstreamStatus: error.upstreamStatus });
+      return response({ error: error.message, code: error.code }, 503);
+    }
     if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) return response({ error: "이미 처리된 요청이에요. 화면을 새로고침해 주세요." }, 409);
     console.error("MY ROOM API failed", error instanceof Error ? error.message : "Unknown server error");
     return response({ error: "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요." }, 500);

@@ -1,0 +1,36 @@
+import { lookupTrack, searchCatalog } from "./catalog";
+import type { Track } from "./types";
+
+async function fromApp<T>(path: string, signal?: AbortSignal): Promise<{ status: number; data: T } | null> {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => controller.abort(), 4_000);
+  try {
+    const response = await fetch(path, { signal: controller.signal });
+    if (!response.ok) return { status: response.status, data: {} as T };
+    return { status: response.status, data: await response.json() as T };
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+// Apple permits browser catalog requests. Use that public API if the hosting
+// server cannot reach Apple; this never replaces real results with demo songs.
+export async function searchMusic(query: string, signal?: AbortSignal): Promise<Track[]> {
+  const result = await fromApp<{ tracks?: Track[] }>(`/api/search?q=${encodeURIComponent(query)}`, signal);
+  if (result?.status === 200 && Array.isArray(result.data.tracks)) return result.data.tracks;
+  return searchCatalog(query, { signal });
+}
+
+export async function lookupMusic(id: string, signal?: AbortSignal): Promise<Track | null> {
+  const result = await fromApp<{ track?: Track }>(`/api/tracks/${encodeURIComponent(id)}`, signal);
+  if (result?.status === 404) return null;
+  if (result?.status === 200 && result.data.track) return result.data.track;
+  return lookupTrack(id, { signal });
+}

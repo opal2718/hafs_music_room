@@ -8,6 +8,7 @@ import { useApp } from "./app-provider";
 import { Avatar, Cover, EmptyState, FeaturedBar, ScreenHeader, TrackRow, safeReturn, trackPath } from "./mobile-ui";
 import { RoomScene } from "./room-scene";
 import { createDemoState, DEMO_TRACKS } from "@/lib/demo";
+import { lookupMusic } from "@/lib/music-client";
 import { DEFAULT_ROOM, type RoomConfig, type Track } from "@/lib/types";
 
 export function HomeScreen() {
@@ -63,8 +64,8 @@ export function LoginScreen() {
 
 export function TrackScreen() {
   const params=useParams<{id:string}>();const search=useSearchParams();let id=params.id;try{id=decodeURIComponent(id);}catch{}const from=safeReturn(search.get("from"));
-  const {state,resolveTrack,cacheTracks,api,mutate,busy}=useApp();const [loaded,setLoaded]=useState<Track|null>(null);const [error,setError]=useState("");const track=resolveTrack(id)||loaded;
-  useEffect(()=>{if(track)return;let live=true;api<{track:Track}>(`tracks/${encodeURIComponent(id)}`).then(data=>{if(live){setLoaded(data.track);cacheTracks([data.track]);}}).catch(()=>{if(live)setError("이 곡을 불러올 수 없어요.");});return()=>{live=false;};},[id,track,api,cacheTracks]);
+  const {state,resolveTrack,cacheTracks,mutate,busy}=useApp();const [loaded,setLoaded]=useState<Track|null>(null);const [error,setError]=useState("");const track=resolveTrack(id)||(loaded?.id===id?loaded:null);
+  useEffect(()=>{if(track)return;const controller=new AbortController();let live=true;setError("");lookupMusic(id,controller.signal).then(result=>{if(!result)throw new Error("이 곡을 찾을 수 없어요. 다른 음악을 검색해 주세요.");if(live){setLoaded(result);cacheTracks([result]);}}).catch(error=>{if(live&&!controller.signal.aborted)setError(error instanceof Error?error.message:"이 곡을 불러올 수 없어요.");});return()=>{live=false;controller.abort();};},[id,track,cacheTracks]);
   const saved=!!track&&state.tracks.some(t=>t.id===track.id);
   return <><ScreenHeader title="음악" backHref={from}/>{track?<div className="screen-body track-detail"><div className="detail-art"><Cover track={track}/></div><h2 className="track-detail-title">{track.title}</h2><p className="track-detail-artist">{track.artist}</p><p className="track-detail-album">{track.album}</p><div className="detail-buttons">{track.url&&<a className="btn primary wide" href={track.url} target="_blank" rel="noopener noreferrer">Apple Music에서 듣기<ExternalLink size={16}/></a>}<button className="btn secondary wide" disabled={saved||!!busy} onClick={()=>mutate("playlist/add",{track},s=>({...s,tracks:s.tracks.some(t=>t.id===track.id)?s.tracks:[...s.tracks,track]}),"플레이리스트에 추가했어요.")}>{saved?<Check size={16}/>:<Plus size={16}/>} {saved?"내 음악에 저장됨":"플레이리스트에 추가"}</button>{saved&&<button className="btn secondary wide" disabled={!!busy} onClick={()=>mutate("playlist/feature",{id:track.id},s=>({...s,featuredId:track.id}),"대표곡을 바꿨어요.")}><Star size={16} fill={state.featuredId===track.id?"currentColor":"none"}/>{state.featuredId===track.id?"내 방의 대표곡":"대표곡으로 설정"}</button>}</div><p className="guest-hint">{track.artwork?"음악 정보와 커버는 Apple 제공":"직접 만든 커버로 표시한 예시 음악"}</p></div>:error?<EmptyState title={error} body="플레이리스트나 검색에서 다른 곡을 찾아보세요."><Link href="/search" className="btn secondary">음악 검색</Link></EmptyState>:<div className="loading-state">음악을 불러오고 있어요.</div>}</>;
 }
