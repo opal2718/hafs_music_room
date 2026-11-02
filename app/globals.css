@@ -226,6 +226,7 @@ input::placeholder, textarea::placeholder { color: #b2a28e; }
 .track-detail-album { font-size: 10px; color: #b49d7b; margin: 6px 0 0; }
 .detail-buttons { display: flex; flex-direction: column; gap: 9px; margin-top: 30px; }
 .detail-buttons .btn { width: 100%; }
+.platform-search-hint { margin: 0 0 4px; color: #95734d; font-size: 10px; line-height: 1.6; }
 
 /* Friends and their separate profile and room screens. */
 .friend-list { margin-top: 5px; }
@@ -281,7 +282,7 @@ input::placeholder, textarea::placeholder { color: #b2a28e; }
 /* Forms and account screens. */
 .form-field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 23px; }
 .form-field > label { font-size: 11px; color: #95734d; font-weight: 500; }
-.form-field input, .form-field textarea { width: 100%; border: 1px solid #dfd2bd; border-radius: 7px; background: #fffaf1; font-size: 12px; line-height: 1.8; padding: 11px 12px; }
+.form-field input, .form-field textarea, .form-field select { width: 100%; border: 1px solid #dfd2bd; border-radius: 7px; background: #fffaf1; font-size: 12px; line-height: 1.8; padding: 11px 12px; }
 .form-field textarea { min-height: 100px; resize: vertical; }
 .form-field small { color: #b39a77; font-size: 9px; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 76px; padding: 16px 0; border-bottom: 1px solid #e9dfce; }

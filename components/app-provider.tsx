@@ -34,7 +34,7 @@ const emptyState = (): AppState => ({
   profile: { id: "", handle: "", name: "", bio: "", avatarColor: DEFAULT_ROOM.head, friendCode: "" },
   room: { ...DEFAULT_ROOM, slotTracks: [...(DEFAULT_ROOM.slotTracks ?? [])] },
   tracks: [], featuredId: null,
-  settings: { privateRoom: false, showOnline: false, notifyFeatured: false },
+  settings: { privateRoom: false, showOnline: false, notifyFeatured: false, preferredMusicPlatform: "apple" },
   friends: [], requests: [], notifications: [],
 });
 const isTrack = (value: unknown): value is Track => {

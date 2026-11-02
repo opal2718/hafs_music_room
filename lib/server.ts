@@ -50,7 +50,7 @@ function text(value: unknown, field: string, max = 100, min = 0): string {
   return result;
 }
 function profile(user: UserRow): UserProfile { return { id: user.id, handle: user.handle, name: user.name, bio: user.bio, avatarColor: user.avatar_color, friendCode: user.friend_code }; }
-function settings(user: UserRow): AppState["settings"] { return { privateRoom: false, showOnline: false, notifyFeatured: false, ...parse<Partial<AppState["settings"]>>(user.settings_json, {}) }; }
+function settings(user: UserRow): AppState["settings"] { return { privateRoom: false, showOnline: false, notifyFeatured: false, preferredMusicPlatform: "apple", ...parse<Partial<AppState["settings"]>>(user.settings_json, {}) }; }
 function tracks(user: UserRow): Track[] { return parse<Track[]>(user.tracks_json, []); }
 function room(user: UserRow): RoomConfig { return { ...DEFAULT_ROOM, ...parse<Partial<RoomConfig>>(user.room_json, {}) }; }
 function pairKey(a: string, b: string): string { return [a, b].sort().join(":"); }
@@ -278,6 +278,11 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       if (typeof body.privateRoom === "boolean") next.privateRoom = body.privateRoom;
       if (typeof body.showOnline === "boolean") next.showOnline = body.showOnline;
       if (typeof body.notifyFeatured === "boolean") next.notifyFeatured = body.notifyFeatured;
+      if (body.preferredMusicPlatform !== undefined) {
+        const platform = body.preferredMusicPlatform;
+        if (typeof platform !== "string" || !["apple", "spotify", "youtube-music", "melon", "genie"].includes(platform)) throw new ApiError("지원하는 음악 플랫폼을 선택해 주세요.");
+        next.preferredMusicPlatform = platform as NonNullable<AppState["settings"]["preferredMusicPlatform"]>;
+      }
       user = await updateUser(user, { settings_json: JSON.stringify(next) });
       if (!next.showOnline) await db().prepare("DELETE FROM presence WHERE user_id = ?").bind(user.id).run();
     } else if (route === "presence") {
