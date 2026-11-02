@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1793309744474,
+      "tag": "0000_dashing_natasha_romanoff",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1793309866925,
+      "tag": "0001_overjoyed_kingpin",
+      "breakpoints": true
+    }
+  ]
+}

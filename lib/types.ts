@@ -1,0 +1,9 @@
+export type Track = { id: string; title: string; artist: string; album: string; artwork?: string; url?: string; seed: number };
+export type RoomConfig = { wall: string; floor: string; rug: string; chair: string; poster: string; head: string; accessory: string; slotTracks?: (string | null)[] };
+export type UserProfile = { id: string; handle: string; name: string; bio: string; avatarColor: string; friendCode: string };
+export type Friend = { id: string; name: string; handle: string; bio: string; avatarColor: string; room: RoomConfig; tracks: Track[]; featuredId: string | null; online?: boolean; privateRoom?: boolean };
+export type FriendRequest = { id: string; name: string; handle: string; avatarColor: string; direction: "incoming" | "outgoing" };
+export type AppNotification = { id: string; type: "recommendation" | "request" | "accepted" | "featured"; actorName: string; actorId: string; track?: Track; read: boolean; createdAt: string; requestId?: string };
+export type AppState = { version: number; profile: UserProfile; room: RoomConfig; tracks: Track[]; featuredId: string | null; settings: { privateRoom: boolean; showOnline: boolean; notifyFeatured?: boolean }; friends: Friend[]; requests: FriendRequest[]; notifications: AppNotification[] };
+export type BootstrapResponse = { googleClientId: string | null; googleNonce: string | null; user: UserProfile | null; state: AppState | null };
+export const DEFAULT_ROOM: RoomConfig = { wall: "cream", floor: "oak", rug: "cream", chair: "walnut", poster: "indie", head: "#f4ebdc", accessory: "headphones", slotTracks: [null, null, null, null, null, null] };
