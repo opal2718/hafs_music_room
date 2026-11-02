@@ -130,6 +130,24 @@ test("a browser route can still succeed independently of a server rate limit", a
   assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
 });
 
+test("malformed app responses keep the browser fallback error readable", async t => {
+  const { client } = await modules();
+  t.mock.method(globalThis, "fetch", async input => {
+    if (input.startsWith("/api/")) return Response.json(null, { status: 503 });
+    throw new TypeError("script failed");
+  });
+  await assert.rejects(client.searchMusic("artist"), error => error.code === "APPLE_NETWORK_ERROR");
+});
+
+test("custom cancellation reasons are preserved after a server rate limit", async t => {
+  const { client } = await modules(); const controller = new AbortController(); const reason = new Error("user canceled");
+  t.mock.method(globalThis, "fetch", async input => {
+    if (input.startsWith("/api/")) return Response.json({ code: "APPLE_RATE_LIMITED" }, { status: 503 });
+    controller.abort(reason); throw reason;
+  });
+  await assert.rejects(client.searchMusic("artist", controller.signal), error => error === reason);
+});
+
 test("canceled searches never start fallback requests", async t => {
   const { client } = await modules(); const controller = new AbortController(); let calls = 0;
   t.mock.method(globalThis, "fetch", async () => { calls++; controller.abort(); throw controller.signal.reason; });

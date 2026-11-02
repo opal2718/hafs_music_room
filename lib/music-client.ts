@@ -17,7 +17,8 @@ async function fromApp<T>(path: string, signal?: AbortSignal): Promise<AppResult
   const timer = setTimeout(() => controller.abort(), 4_000);
   try {
     const response = await fetch(path, { signal: controller.signal });
-    const data = await response.json().catch(() => ({})) as T & Failure;
+    const body: unknown = await response.json().catch(() => ({}));
+    const data = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as T & Failure;
     return { status: response.status, data };
   } catch {
     checkAborted(signal);
@@ -28,9 +29,10 @@ async function fromApp<T>(path: string, signal?: AbortSignal): Promise<AppResult
   }
 }
 
-async function fallbackWithCause<T>(result: AppResult<unknown>, fallback: () => Promise<T>): Promise<T> {
+async function fallbackWithCause<T>(result: AppResult<unknown>, signal: AbortSignal | undefined, fallback: () => Promise<T>): Promise<T> {
   try { return await fallback(); }
   catch (error) {
+    checkAborted(signal);
     if (error instanceof Error && error.name === "AbortError") throw error;
     // Keep the confirmed server cause when the independent browser route also
     // fails. A generic script error must not erase Apple's rate-limit response.
@@ -54,7 +56,7 @@ export async function searchMusic(query: string, signal?: AbortSignal): Promise<
   const result = await fromApp<{ tracks?: Track[] }>(`/api/search?q=${encodeURIComponent(query)}`, signal);
   requireMusicSession(result?.status);
   if (result?.status === 200 && Array.isArray(result.data.tracks)) return result.data.tracks;
-  return fallbackWithCause(result, () => searchCatalog(query, { signal, request: fetchAppleJsonp }));
+  return fallbackWithCause(result, signal, () => searchCatalog(query, { signal, request: fetchAppleJsonp }));
 }
 
 export async function lookupMusic(id: string, signal?: AbortSignal): Promise<Track | null> {
@@ -62,5 +64,5 @@ export async function lookupMusic(id: string, signal?: AbortSignal): Promise<Tra
   requireMusicSession(result?.status);
   if (result?.status === 404) return null;
   if (result?.status === 200 && result.data.track) return result.data.track;
-  return fallbackWithCause(result, () => lookupTrack(id, { signal, request: fetchAppleJsonp }));
+  return fallbackWithCause(result, signal, () => lookupTrack(id, { signal, request: fetchAppleJsonp }));
 }
