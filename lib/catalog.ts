@@ -71,6 +71,10 @@ async function fetchApple(url: URL, options: Options): Promise<AppleSong[]> {
   } catch (error) {
     checkAborted(signal);
     if (error instanceof CatalogError) throw error;
+    const browserCode = error instanceof Error && "code" in error ? error.code : undefined;
+    if (options.request && typeof browserCode === "string" && ["APPLE_SCRIPT_LOAD_FAILED", "APPLE_CALLBACK_MISSING", "APPLE_FRAME_ERROR", "APPLE_FRAME_SETUP_FAILED", "APPLE_TIMEOUT"].includes(browserCode)) {
+      throw new CatalogError(error instanceof Error ? error.message : "Apple 직접 검색에 연결하지 못했어요.", browserCode);
+    }
     throw new CatalogError(timedOut ? "음악 검색이 지연되고 있어요. 다시 검색해 주세요." : "Apple 음악 검색에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.", timedOut ? "APPLE_TIMEOUT" : "APPLE_NETWORK_ERROR");
   } finally {
     clearTimeout(timer);

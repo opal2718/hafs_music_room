@@ -90,7 +90,7 @@ test("signed-out catalog and app API calls return JSON 401, not a page or Apple 
   const catalogUrl = dataModule('export class CatalogError extends Error {} export async function lookupTrack() { throw new Error("catalog must not run"); } export async function searchCatalog() { throw new Error("catalog must not run"); }');
   const typesUrl = dataModule('export const DEFAULT_ROOM = {};');
   const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./session": sessionUrl, "./types": typesUrl }));
-  for (const path of ["search?q=artist", "tracks/apple%3A123", "state", "users?q=name"]) {
+  for (const path of ["session", "search?q=artist", "tracks/apple%3A123", "state", "users?q=name"]) {
     const parsed = new URL(`https://myroom.example/api/${path}`);
     const response = await server.handleApi(new Request(parsed), parsed.pathname.slice(5).split("/"));
     assert.equal(response.status, 401, path);
@@ -103,4 +103,19 @@ test("signed-out catalog and app API calls return JSON 401, not a page or Apple 
   assert.ok(data.googleNonce);
   const logout = await server.handleApi(new Request("https://myroom.example/api/auth/logout", { method: "POST", headers: { Origin: "https://myroom.example", "Content-Type": "application/json" }, body: "{}" }), ["auth", "logout"]);
   assert.equal(logout.status, 200);
+});
+
+test("authenticated session checks return no user data and never call Apple", async t => {
+  const db = await database(t);
+  const key = `__myroomSessionCheck${instance++}`;
+  globalThis[key] = { DB: db.binding };
+  t.after(() => { delete globalThis[key]; });
+  const envUrl = dataModule(`export const env = globalThis[${JSON.stringify(key)}];`);
+  const catalogUrl = dataModule('export class CatalogError extends Error {} export async function lookupTrack() { throw new Error("Apple must not run"); } export async function searchCatalog() { throw new Error("Apple must not run"); }');
+  const typesUrl = dataModule('export const DEFAULT_ROOM = {};');
+  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./session": sessionUrl, "./types": typesUrl }));
+  const response = await server.handleApi(request("/api/session", validToken), ["session"]);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await response.json(), { authenticated: true });
 });

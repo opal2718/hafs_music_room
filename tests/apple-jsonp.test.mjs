@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 
@@ -8,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL("../lib/apple-jsonp.ts", im
 }).outputText;
 const { fetchAppleJsonp } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 
-function browser(t, { failAppend = false } = {}) {
+function browser(t, { failAppend = false, failCreate = false, failSrcdoc = false } = {}) {
   const originals = new Map(["window", "document", "setTimeout", "clearTimeout"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const listeners = new Set();
   const created = [];
@@ -31,9 +32,13 @@ function browser(t, { failAppend = false } = {}) {
     documentElement: container,
     createElement(tag) {
       assert.equal(tag, "iframe");
+      if (failCreate) throw new Error("private browser setup detail");
       const handlers = new Map();
+      let srcdoc = "";
       const frame = {
-        attributes: new Map(), style: {}, contentWindow: {}, removed: false, srcdoc: "",
+        attributes: new Map(), style: {}, contentWindow: {}, removed: false,
+        get srcdoc() { return srcdoc; },
+        set srcdoc(value) { if (failSrcdoc) throw new Error("private browser setup detail"); srcdoc = value; },
         setAttribute(name, value) { this.attributes.set(name, value); },
         addEventListener(type, listener) { handlers.set(type, listener); },
         removeEventListener(type, listener) { if (handlers.get(type) === listener) handlers.delete(type); },
@@ -66,13 +71,30 @@ function browser(t, { failAppend = false } = {}) {
     const current = config();
     message({ type: current.type, requestId: current.requestId, status, payload, ...overrides });
   }
+  // Execute only the generated, repository-owned iframe bootstrap in a fake
+  // isolated context. No network request or third-party script is executed.
+  function frameRuntime({ failScriptSetup = false } = {}) {
+    const frame = created.at(-1);
+    const script = {};
+    const childWindow = {};
+    const source = /<script>([\s\S]*)<\/script>/.exec(frame.srcdoc)[1];
+    runInNewContext(source, {
+      window: childWindow,
+      parent: { postMessage(data, target) { assert.equal(target, "*"); message(data); } },
+      document: {
+        createElement(tag) { assert.equal(tag, "script"); return script; },
+        head: { appendChild(value) { assert.equal(value, script); if (failScriptSetup) throw new Error("private child setup detail"); } },
+      },
+    });
+    return { script, childWindow };
+  }
   function cleaned() {
     assert.equal(active.size, 0);
     assert.equal(listeners.size, 0);
     assert.equal(timers.size, 0);
     assert.ok(created.every(frame => frame.removed && frame.handlerCount === 0));
   }
-  return { host, created, active, listeners, timers, config, message, result, cleaned };
+  return { host, created, active, listeners, timers, config, message, result, frameRuntime, cleaned };
 }
 
 const url = () => new URL("https://itunes.apple.com/search?term=Yerin+Baek&country=kr&entity=song&limit=30");
@@ -140,11 +162,47 @@ test("messages from wrong windows, origins, request IDs and types are ignored", 
   b.cleaned();
 });
 
-test("script failure rejects safely and cleans resources", async t => {
+test("script load failure has a safe stage code and cleans resources", async t => {
   const b = browser(t);
   const pending = fetchAppleJsonp(url());
-  b.result("error", { error: "private query should not be exposed" });
-  await assert.rejects(pending, error => error instanceof Error && !error.message.includes("Yerin") && !error.message.includes("itunes.apple.com") && !error.message.includes("private query"));
+  const runtime = b.frameRuntime();
+  runtime.script.onerror({ message: "private provider detail Yerin itunes.apple.com" });
+  await assert.rejects(pending, error => error instanceof Error && error.code === "APPLE_SCRIPT_LOAD_FAILED" && /브라우저/.test(error.message) && !error.message.includes("Yerin") && !error.message.includes("itunes.apple.com") && !error.message.includes("private provider"));
+  b.cleaned();
+});
+
+test("a loaded script without the Apple callback has a distinct safe stage code", async t => {
+  const b = browser(t);
+  const pending = fetchAppleJsonp(url());
+  b.frameRuntime().script.onload();
+  await assert.rejects(pending, error => error.code === "APPLE_CALLBACK_MISSING" && /응답을 처리/.test(error.message));
+  b.cleaned();
+});
+
+test("the callback completes before load and cannot be replaced by a later stage error", async t => {
+  const b = browser(t);
+  const pending = fetchAppleJsonp(url());
+  const { script, childWindow } = b.frameRuntime();
+  childWindow.__myRoomAppleCatalog({ results: [] });
+  script.onload();
+  script.onerror();
+  assert.deepEqual(await pending, { results: [] });
+  b.cleaned();
+});
+
+test("unrecognized error reasons and provider details cannot escape the safe whitelist", async t => {
+  const b = browser(t);
+  const pending = fetchAppleJsonp(url());
+  b.result("error", { error: "private query should not be exposed" }, { reason: "PRIVATE_PROVIDER_ERROR_Yerin_itunes.apple.com" });
+  await assert.rejects(pending, error => error.code === "APPLE_FRAME_ERROR" && !error.message.includes("Yerin") && !error.message.includes("itunes.apple.com") && !error.message.includes("private query"));
+  b.cleaned();
+});
+
+test("iframe bootstrap setup errors have a safe stage code", async t => {
+  const b = browser(t);
+  const pending = fetchAppleJsonp(url());
+  b.frameRuntime({ failScriptSetup: true });
+  await assert.rejects(pending, error => error.code === "APPLE_FRAME_SETUP_FAILED" && !error.message.includes("private child"));
   b.cleaned();
 });
 
@@ -169,7 +227,7 @@ test("iframe errors remove all resources", async t => {
   const b = browser(t);
   const pending = fetchAppleJsonp(url());
   b.created[0].error();
-  await assert.rejects(pending, Error);
+  await assert.rejects(pending, error => error.code === "APPLE_FRAME_ERROR");
   b.cleaned();
 });
 
@@ -180,7 +238,7 @@ test("requests time out after ten seconds and ignore late messages", async t => 
   const timer = [...b.timers.values()][0];
   assert.equal(timer.ms, 10_000);
   timer.fn();
-  await assert.rejects(pending, /지연/);
+  await assert.rejects(pending, error => error.code === "APPLE_TIMEOUT" && /지연/.test(error.message));
   b.message({ type: c.type, requestId: c.requestId, status: "success", payload: "too late" });
   b.cleaned();
 });
@@ -200,6 +258,14 @@ test("srcdoc serialization cannot terminate the trusted inline script", async t 
 
 test("iframe insertion failures also clean listeners and timers", async t => {
   const b = browser(t, { failAppend: true });
-  await assert.rejects(fetchAppleJsonp(url()), Error);
+  await assert.rejects(fetchAppleJsonp(url()), error => error.code === "APPLE_FRAME_SETUP_FAILED");
   b.cleaned();
 });
+
+for (const option of ["failCreate", "failSrcdoc"]) {
+  test(`${option} setup failures hide raw browser details`, async t => {
+    const b = browser(t, { [option]: true });
+    await assert.rejects(fetchAppleJsonp(url()), error => error.code === "APPLE_FRAME_SETUP_FAILED" && !error.message.includes("private browser"));
+    b.cleaned();
+  });
+}
