@@ -172,6 +172,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     if (request.method === "GET") {
       if (route === "bootstrap") return await bootstrap(request);
       const user = await requireUser(request);
+      if (route === "session") return response({ authenticated: true });
       if (route === "search") return response({ tracks: await searchCatalog(url.searchParams.get("q") ?? "") });
       if (path[0] === "tracks") {
         let id = path[1];

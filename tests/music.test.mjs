@@ -93,107 +93,179 @@ test("malformed provider responses retry the other country", async t => {
   assert.equal((await catalog.searchCatalog("artist"))[0].id, "apple:123");
 });
 
-test("browser search uses Apple's public API when the app server fails", async t => {
+test("direct transport diagnostics survive catalog error wrapping", async () => {
+  const { catalog } = await modules(); let calls = 0;
+  await assert.rejects(catalog.searchCatalog("artist", { request: async () => {
+    calls++;
+    throw Object.assign(new Error("Apple 검색 응답을 처리하지 못했어요."), { code: "APPLE_CALLBACK_MISSING" });
+  } }), error => error instanceof catalog.CatalogError && error.code === "APPLE_CALLBACK_MISSING" && error.message.includes("응답"));
+  assert.equal(calls, 1);
+});
+
+test("browser search checks session then calls Apple without a server catalog request", async t => {
   const { client } = await modules(); const requests = [];
   t.mock.method(globalThis, "fetch", async input => {
     requests.push(input);
-    return input.startsWith("/api/") ? new Response("unavailable", { status: 503 }) : json({ results: [song] });
+    return input === "/api/session" ? json({ authenticated: true }) : json({ results: [song] });
   });
   assert.equal((await client.searchMusic("백예린"))[0].id, "apple:123");
-  assert.ok(requests[0].startsWith("/api/search?"));
+  assert.equal(requests[0], "/api/session");
   assert.equal(new URL(requests[1]).origin, "https://itunes.apple.com");
+  assert.equal(new URL(requests[1]).pathname, "/search");
   assert.equal(new URL(requests[1]).searchParams.get("term"), "백예린");
+  assert.ok(requests.every(input => !input.startsWith("/api/search") && !input.startsWith("/api/tracks")));
+  assert.equal(requests.length, 2);
 });
 
-test("healthy app-server searches do not call Apple again in the browser", async t => {
-  const { client } = await modules(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => { calls++; return json({ tracks: [{ id: "apple:123" }] }); });
-  assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
-  assert.equal(calls, 1);
-});
-
-test("a failed browser fallback preserves the confirmed server rate limit", async t => {
-  const { client } = await modules(); let calls = 0;
+test("browser track details check session then call Apple lookup directly", async t => {
+  const { client } = await modules(); const requests = [];
   t.mock.method(globalThis, "fetch", async input => {
-    calls++;
-    if (input.startsWith("/api/")) return Response.json({ error: "Apple에서 음악 검색 요청을 제한하고 있어요.", code: "APPLE_RATE_LIMITED", upstreamStatus: 429, retryAfterSeconds: 75 }, { status: 503 });
-    throw new TypeError("script failed");
+    requests.push(input);
+    return input === "/api/session" ? json({ authenticated: true }) : json({ results: [song] });
   });
-  await assert.rejects(client.searchMusic("artist"), error => error.code === "APPLE_RATE_LIMITED" && error.retryAfterSeconds === 75);
-  // A failed script cannot reveal whether Apple sent429. Do not retry the US.
-  assert.equal(calls, 2);
+  assert.equal((await client.lookupMusic("apple:123")).title, song.trackName);
+  assert.equal(requests[0], "/api/session");
+  assert.equal(new URL(requests[1]).pathname, "/lookup");
+  assert.equal(new URL(requests[1]).searchParams.get("id"), "123");
+  assert.ok(requests.every(input => !input.startsWith("/api/search") && !input.startsWith("/api/tracks")));
+  assert.equal(requests.length, 2);
 });
 
-test("a browser route can still succeed independently of a server rate limit", async t => {
-  const { client } = await modules();
-  t.mock.method(globalThis, "fetch", async input => input.startsWith("/api/") ? Response.json({ code: "APPLE_RATE_LIMITED", retryAfterSeconds: 60 }, { status: 503 }) : json({ results: [song] }));
-  assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
+test("expired login redirects and stops search and lookup before any Apple request", async t => {
+  const { client } = await modules(); const requests = []; const redirects = [];
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { replace(path) { redirects.push(path); } } } });
+  t.after(() => { if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else delete globalThis.window; });
+  t.mock.method(globalThis, "fetch", async input => { requests.push(input); return new Response("sign in", { status: 401 }); });
+  await assert.rejects(client.searchMusic("artist"), error => error.status === 401);
+  await assert.rejects(client.lookupMusic("apple:123"), error => error.status === 401);
+  assert.deepEqual(requests, ["/api/session", "/api/session"]);
+  assert.deepEqual(redirects, ["/login", "/login"]);
 });
 
-test("malformed app responses keep the browser fallback error readable", async t => {
-  const { client } = await modules();
+test("an unavailable session service fails closed without Apple requests", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => { requests.push(input); return Response.json({ error: "try again" }, { status: 503 }); });
+  await assert.rejects(client.searchMusic("artist"), Error);
+  await assert.rejects(client.lookupMusic("apple:123"), Error);
+  assert.deepEqual(requests, ["/api/session", "/api/session"]);
+});
+
+test("a session network failure never starts a direct Apple request", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => { requests.push(input); throw new TypeError("offline"); });
+  await assert.rejects(client.searchMusic("artist"), Error);
+  await assert.rejects(client.lookupMusic("apple:123"), Error);
+  assert.deepEqual(requests, ["/api/session", "/api/session"]);
+});
+
+test("malformed or negative session responses never authorize Apple requests", async t => {
+  const { client } = await modules(); const requests = [];
+  const responses = [null, {}, { authenticated: false }, { authenticated: "true" }, [], "yes"];
+  let current = 0;
+  t.mock.method(globalThis, "fetch", async input => { requests.push(input); return json(responses[current++]); });
+  for (const value of responses) await assert.rejects(client.searchMusic("artist"), Error, JSON.stringify(value));
+  assert.deepEqual(requests, Array(responses.length).fill("/api/session"));
+});
+
+test("invalid session JSON fails closed before Apple", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => { requests.push(input); return new Response("not JSON"); });
+  await assert.rejects(client.searchMusic("artist"), Error);
+  assert.deepEqual(requests, ["/api/session"]);
+});
+
+test("cancellation during session verification preserves the caller reason", async t => {
+  const { client } = await modules(); const controller = new AbortController(); const reason = new Error("user canceled"); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => { requests.push(input); controller.abort(reason); throw reason; });
+  await assert.rejects(client.searchMusic("artist", controller.signal), error => error === reason);
+  assert.deepEqual(requests, ["/api/session"]);
+});
+
+test("cancellation during direct Apple lookup preserves the caller reason", async t => {
+  const { client } = await modules(); const controller = new AbortController(); const reason = new Error("user canceled"); const requests = [];
   t.mock.method(globalThis, "fetch", async input => {
-    if (input.startsWith("/api/")) return Response.json(null, { status: 503 });
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true });
+    controller.abort(reason); throw reason;
+  });
+  await assert.rejects(client.lookupMusic("apple:123", controller.signal), error => error === reason);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], "/api/session");
+  assert.equal(new URL(requests[1]).pathname, "/lookup");
+});
+
+test("already-canceled searches do not perform session or Apple requests", async t => {
+  const { client } = await modules(); const controller = new AbortController(); const reason = new Error("user canceled"); let calls = 0;
+  controller.abort(reason);
+  t.mock.method(globalThis, "fetch", async () => { calls++; throw new Error("must not request"); });
+  await assert.rejects(client.searchMusic("artist", controller.signal), error => error === reason);
+  assert.equal(calls, 0);
+});
+
+test("a failed direct browser script is attempted once without a US retry", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    if (input === "/api/session") return json({ authenticated: true });
     throw new TypeError("script failed");
   });
   await assert.rejects(client.searchMusic("artist"), error => error.code === "APPLE_NETWORK_ERROR");
+  assert.equal(requests.length, 2);
+  assert.equal(new URL(requests[1]).searchParams.get("country"), "kr");
 });
 
-test("custom cancellation reasons are preserved after a server rate limit", async t => {
-  const { client } = await modules(); const controller = new AbortController(); const reason = new Error("user canceled");
+test("a genuinely empty Korean browser catalog tries US once", async t => {
+  const { client } = await modules(); const countries = []; const appPaths = [];
   t.mock.method(globalThis, "fetch", async input => {
-    if (input.startsWith("/api/")) return Response.json({ code: "APPLE_RATE_LIMITED" }, { status: 503 });
-    controller.abort(reason); throw reason;
-  });
-  await assert.rejects(client.searchMusic("artist", controller.signal), error => error === reason);
-});
-
-test("canceled searches never start fallback requests", async t => {
-  const { client } = await modules(); const controller = new AbortController(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => { calls++; controller.abort(); throw controller.signal.reason; });
-  await assert.rejects(client.searchMusic("artist", controller.signal), error => error.name === "AbortError");
-  assert.equal(calls, 1);
-});
-
-test("track details use Apple lookup when server lookup fails", async t => {
-  const { client } = await modules();
-  t.mock.method(globalThis, "fetch", async input => input.startsWith("/api/") ? new Response("unavailable", { status: 500 }) : json({ results: [song] }));
-  assert.equal((await client.lookupMusic("apple:123")).title, song.trackName);
-});
-
-test("missing tracks do not trigger a fallback search", async t => {
-  const { client } = await modules(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => { calls++; return new Response("missing", { status: 404 }); });
-  assert.equal(await client.lookupMusic("apple:123"), null);
-  assert.equal(calls, 1);
-});
-
-
-test("a stalled app server times out and falls back to Apple", { timeout: 10_000 }, async t => {
-  const { client } = await modules(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async (input, options) => {
-    calls++;
-    if (input.startsWith("/api/")) return new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
-    return json({ results: [song] });
+    if (input.startsWith("/api/")) { appPaths.push(input); return json({ authenticated: true }); }
+    const country = new URL(input).searchParams.get("country"); countries.push(country);
+    return json({ results: country === "kr" ? [] : [song] });
   });
   assert.equal((await client.searchMusic("artist"))[0].id, "apple:123");
-  assert.equal(calls, 2);
+  assert.deepEqual(appPaths, ["/api/session"]);
+  assert.deepEqual(countries, ["kr", "us"]);
 });
 
-
-test("expired login never falls back to Apple catalog requests", async t => {
-  const { client } = await modules(); let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => { calls++; return new Response("sign in", { status: 401 }); });
-  await assert.rejects(client.searchMusic("artist"), error => error.status === 401);
-  await assert.rejects(client.lookupMusic("apple:123"), error => error.status === 401);
-  assert.equal(calls, 2);
+test("a missing direct-lookup track returns null after valid empty catalogs", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    return input === "/api/session" ? json({ authenticated: true }) : json({ results: [] });
+  });
+  assert.equal(await client.lookupMusic("apple:123"), null);
+  assert.equal(requests[0], "/api/session");
+  assert.deepEqual(requests.slice(1).map(input => new URL(input).searchParams.get("country")), ["kr", "us"]);
 });
 
+test("repeated browser searches reuse Apple results but verify each session", async t => {
+  const { client } = await modules(); const requests = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    requests.push(input);
+    return input === "/api/session" ? json({ authenticated: true }) : json({ results: [song] });
+  });
+  assert.equal((await client.searchMusic("Artist"))[0].id, "apple:123");
+  assert.equal((await client.searchMusic(" artist "))[0].id, "apple:123");
+  assert.equal(requests.filter(input => input === "/api/session").length, 2);
+  assert.equal(requests.filter(input => input.startsWith("https://itunes.apple.com/")).length, 1);
+  assert.ok(requests.every(input => !input.startsWith("/api/search") && !input.startsWith("/api/tracks")));
+});
 
-test("older Safari abort signals do not need throwIfAborted", async t => {
-  const { client } = await modules();
-  const controller = new AbortController();
+test("a stalled session check times out without trying Apple", { timeout: 1_000 }, async t => {
+  const { client } = await modules(); const requests = [];
+  const originalTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => originalTimeout(callback, Math.min(delay, 5), ...args));
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    requests.push(input);
+    return new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
+  });
+  await assert.rejects(client.searchMusic("artist"), Error);
+  assert.deepEqual(requests, ["/api/session"]);
+});
+
+test("older Safari abort signals still support session-checked direct search", async t => {
+  const { client } = await modules(); const controller = new AbortController();
   Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
-  t.mock.method(globalThis, "fetch", async () => json({ tracks: [{ id: "apple:123" }] }));
+  t.mock.method(globalThis, "fetch", async input => input === "/api/session" ? json({ authenticated: true }) : json({ results: [song] }));
   assert.equal((await client.searchMusic("artist", controller.signal))[0].id, "apple:123");
 });
