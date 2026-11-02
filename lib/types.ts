@@ -1,4 +1,4 @@
-export type MusicPlatform = "apple" | "spotify" | "youtube-music" | "melon" | "genie";
+export type MusicPlatform = "apple" | "spotify" | "youtube-music" | "melon" | "genie" | "bugs";
 export type Track = { id: string; title: string; artist: string; album: string; artwork?: string; url?: string; seed: number };
 export type RoomConfig = { wall: string; floor: string; rug: string; chair: string; poster: string; head: string; accessory: string; slotTracks?: (string | null)[] };
 export type UserProfile = { id: string; handle: string; name: string; bio: string; avatarColor: string; friendCode: string };

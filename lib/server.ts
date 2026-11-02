@@ -281,7 +281,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       if (typeof body.notifyFeatured === "boolean") next.notifyFeatured = body.notifyFeatured;
       if (body.preferredMusicPlatform !== undefined) {
         const platform = body.preferredMusicPlatform;
-        if (typeof platform !== "string" || !["apple", "spotify", "youtube-music", "melon", "genie"].includes(platform)) throw new ApiError("지원하는 음악 플랫폼을 선택해 주세요.");
+        if (typeof platform !== "string" || !["apple", "spotify", "youtube-music", "melon", "genie", "bugs"].includes(platform)) throw new ApiError("지원하는 음악 플랫폼을 선택해 주세요.");
         next.preferredMusicPlatform = platform as NonNullable<AppState["settings"]["preferredMusicPlatform"]>;
       }
       user = await updateUser(user, { settings_json: JSON.stringify(next) });

@@ -6,6 +6,7 @@ export const MUSIC_PLATFORMS: { id: MusicPlatform; name: string }[] = [
   { id: "youtube-music", name: "YouTube Music" },
   { id: "melon", name: "멜론" },
   { id: "genie", name: "지니뮤직" },
+  { id: "bugs", name: "벅스" },
 ];
 
 export function musicPlatformLink(track: Track, preference?: MusicPlatform) {
@@ -17,6 +18,7 @@ export function musicPlatformLink(track: Track, preference?: MusicPlatform) {
     "youtube-music": `https://music.youtube.com/search?q=${query}`,
     melon: `https://www.melon.com/search/total/index.htm?q=${query}`,
     genie: `https://www.genie.co.kr/search/searchMain?query=${query}`,
+    bugs: `https://music.bugs.co.kr/search/integrated?q=${query}`,
   };
   // The catalog only supplies a direct Apple track link. Other services need a search.
   if (platform.id === "apple" && track.url) {
