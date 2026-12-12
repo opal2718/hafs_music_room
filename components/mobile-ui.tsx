@@ -32,7 +32,7 @@ export function ScreenHeader({title,backHref,action,onBack}:{title:string;backHr
 }
 
 export function Avatar({color="#eee3d4",size=44,className="",room}:{color?:string;size?:number;className?:string;room?:Partial<RoomConfig>}) {
-  return <span className={`avatar ${className}`} style={{width:size,height:size,background:color}}><svg viewBox="0 0 80 80" aria-hidden="true"><path d="M24 82V65q0-13 16-13t16 13v17" fill="#fbfaf5" stroke="#64564b" strokeWidth="1.7"/><circle cx="40" cy="33" r="22" fill={room?.head||"#fffdf7"} stroke="#64564b" strokeWidth="1.7"/><circle cx="46" cy="34" r="1.5" fill="#64564b"/><circle cx="53" cy="34" r="1.5" fill="#64564b"/>{room?.accessory==="hat"?<path d="M14 27q6-23 26-23t26 23l-5 5H19Z" fill="#b6a58a" stroke="#64564b" strokeWidth="1.7"/>:room?.accessory==="headphones"?<path d="M16 33c0-31 48-31 48 0M16 30v13m48-13v13" fill="none" stroke="#8b7b64" strokeWidth="4" strokeLinecap="round"/>:null}</svg></span>;
+  return <span className={`avatar ${className}`} style={{width:size,height:size,background:color}}><svg viewBox="0 0 80 80" aria-hidden="true"><path d="M24 82V65q0-13 16-13t16 13v17" fill={room?.head||"#fffdf7"} stroke="#64564b" strokeWidth="1.7"/><circle cx="40" cy="33" r="22" fill={room?.head||"#fffdf7"} stroke="#64564b" strokeWidth="1.7"/><circle cx="46" cy="34" r="1.5" fill="#64564b"/><circle cx="53" cy="34" r="1.5" fill="#64564b"/>{room?.accessory==="hat"?<path d="M14 27q6-23 26-23t26 23l-5 5H19Z" fill="#b6a58a" stroke="#64564b" strokeWidth="1.7"/>:room?.accessory==="headphones"?<path d="M16 33c0-31 48-31 48 0M16 30v13m48-13v13" fill="none" stroke="#8b7b64" strokeWidth="4" strokeLinecap="round"/>:null}</svg></span>;
 }
 
 export function Cover({track,className=""}:{track:Track;className?:string}) {

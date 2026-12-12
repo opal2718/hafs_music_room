@@ -220,10 +220,10 @@ export function RoomScene({ room = {}, tracks = [], compact = false, onSlotClick
             <path d="M545 405C531 413 527 434 522 449" />
             <path d="M558 409C550 423 547 443 549 457" />
           </g>
-          <path d="M540 377q-5 9-5 24 13 13 31 5l-6-29q-10-7-20 0Z" fill="#faf3e3" strokeWidth="1.8" />
+          <path d="M540 377q-5 9-5 24 13 13 31 5l-6-29q-10-7-20 0Z" fill={head} strokeWidth="1.8" />
           <path d="M540 381C531 385 530 394 523 398" fill="none" strokeWidth="3" />
           <path d="M560 382C570 393 578 407 589 413" fill="none" strokeWidth="3" />
-          <path d="M548 373v-9" fill="none" stroke="#faf3e3" strokeWidth="7" />
+          <path d="M548 373v-9" fill="none" stroke={head} strokeWidth="7" />
           <circle cx="550" cy="343" r="28" fill={`url(#${id}-head)`} strokeWidth="1.8" />
           <path d="m538 343 0 2m8-2v2" strokeWidth="2.5" />
           <path d="M537 352q4 3 8 0" fill="none" strokeWidth="1.4" />
