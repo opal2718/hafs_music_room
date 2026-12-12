@@ -36,6 +36,7 @@ export const notifications = sqliteTable("notifications", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   actorId: text("actor_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   type: text("type").notNull(),
+  anonymous: integer("is_anonymous").notNull().default(0),
   trackJson: text("track_json"),
   requestId: text("request_id"),
   read: integer("is_read").notNull().default(0),
@@ -48,6 +49,7 @@ export const recommendations = sqliteTable("recommendations", {
   recipientId: text("recipient_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   trackJson: text("track_json").notNull(),
   requestKey: text("request_key").notNull(),
+  anonymous: integer("is_anonymous").notNull().default(0),
   createdAt: text("created_at").notNull(),
 }, (t) => [uniqueIndex("recommendations_sender_key_idx").on(t.senderId, t.requestKey)]);
 

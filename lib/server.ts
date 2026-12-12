@@ -92,10 +92,13 @@ export async function getState(user: UserRow): Promise<AppState> {
       friends.push({ id: other.id, name: other.name, handle: other.handle, bio: hidden ? "" : other.bio, avatarColor: other.avatar_color, room: hidden ? DEFAULT_ROOM : room(other), tracks: hidden ? [] : tracks(other), featuredId: hidden ? null : other.featured_id, privateRoom: hidden, online });
     }
   }
-  const events = (await db().prepare("SELECT n.*, u.name AS actor_name FROM notifications n JOIN users u ON u.id = n.actor_id WHERE n.user_id = ? AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_id = n.actor_id) OR (b.user_id = n.actor_id AND b.blocked_id = ?)) AND (n.type != 'featured' OR (COALESCE(json_extract(u.settings_json, '$.privateRoom'), 0) = 0 AND u.featured_id IS NOT NULL AND json_extract(n.track_json, '$.id') = u.featured_id AND EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'accepted' AND ((f.requester_id = n.actor_id AND f.recipient_id = n.user_id) OR (f.requester_id = n.user_id AND f.recipient_id = n.actor_id))))) ORDER BY n.created_at DESC LIMIT 100").bind(user.id, user.id, user.id).all<{ id: string; type: AppNotification["type"]; actor_id: string; actor_name: string; track_json: string | null; is_read: number; created_at: string; request_id: string | null }>()).results;
+  const events = (await db().prepare("SELECT n.*, u.name AS actor_name FROM notifications n JOIN users u ON u.id = n.actor_id WHERE n.user_id = ? AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = ? AND b.blocked_id = n.actor_id) OR (b.user_id = n.actor_id AND b.blocked_id = ?)) AND (n.type != 'featured' OR (COALESCE(json_extract(u.settings_json, '$.privateRoom'), 0) = 0 AND u.featured_id IS NOT NULL AND json_extract(n.track_json, '$.id') = u.featured_id AND EXISTS (SELECT 1 FROM friendships f WHERE f.status = 'accepted' AND ((f.requester_id = n.actor_id AND f.recipient_id = n.user_id) OR (f.requester_id = n.user_id AND f.recipient_id = n.actor_id))))) ORDER BY n.created_at DESC LIMIT 100").bind(user.id, user.id, user.id).all<{ id: string; type: AppNotification["type"]; actor_id: string; actor_name: string; is_anonymous: number; track_json: string | null; is_read: number; created_at: string; request_id: string | null }>()).results;
   return {
     version: user.version, profile: profile(user), room: room(user), tracks: tracks(user), featuredId: user.featured_id, settings: settings(user), friends, requests,
-    notifications: events.map(event => ({ id: event.id, type: event.type, actorName: event.actor_name, actorId: event.actor_id, track: event.track_json ? parse<Track | undefined>(event.track_json, undefined) : undefined, read: !!event.is_read, createdAt: event.created_at, requestId: event.request_id ?? undefined })),
+    notifications: events.map(event => {
+      const anonymous = event.type === "recommendation" && event.is_anonymous === 1;
+      return { id: event.id, type: event.type, actorName: anonymous ? "익명의 친구" : event.actor_name, actorId: anonymous ? null : event.actor_id, anonymous, track: event.track_json ? parse<Track | undefined>(event.track_json, undefined) : undefined, read: !!event.is_read, createdAt: event.created_at, requestId: anonymous ? undefined : event.request_id ?? undefined };
+    }),
   };
 }
 
@@ -347,6 +350,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       const id = text(body.id, "친구", 100, 1);
       await db().prepare("DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?").bind(user.id, id).run();
     } else if (route === "recommend") {
+      if (body.anonymous !== undefined && typeof body.anonymous !== "boolean") throw new ApiError("익명으로 보낼지 다시 선택해 주세요.");
+      const anonymous = body.anonymous === true ? 1 : 0;
       const recipient = text(body.recipientId, "받는 친구", 100, 1);
       const track = validateTrack(body.track);
       const key = text(body.idempotencyKey, "전송 요청", 100, 1);
@@ -358,8 +363,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
         if ((recent?.count ?? 0) >= 20) throw new ApiError("추천을 잠시 쉬었다가 다시 보내 주세요.", 429);
         const id = uid(); const created = now(); const trackJson = JSON.stringify(track);
         await db().batch([
-          db().prepare("INSERT OR IGNORE INTO recommendations (id, sender_id, recipient_id, track_json, request_key, created_at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM friendships WHERE pair_key = ? AND status = 'accepted') AND NOT EXISTS (SELECT 1 FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?))").bind(id, user.id, recipient, trackJson, key, created, pairKey(user.id, recipient), user.id, recipient, recipient, user.id),
-          db().prepare("INSERT OR IGNORE INTO notifications (id, user_id, actor_id, type, track_json, is_read, created_at) SELECT ?, recipient_id, sender_id, 'recommendation', track_json, 0, created_at FROM recommendations WHERE id = ?").bind(`recommendation:${id}`, id),
+          db().prepare("INSERT OR IGNORE INTO recommendations (id, sender_id, recipient_id, track_json, request_key, created_at, is_anonymous) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM friendships WHERE pair_key = ? AND status = 'accepted') AND NOT EXISTS (SELECT 1 FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?))").bind(id, user.id, recipient, trackJson, key, created, anonymous, pairKey(user.id, recipient), user.id, recipient, recipient, user.id),
+          db().prepare("INSERT OR IGNORE INTO notifications (id, user_id, actor_id, type, track_json, is_read, created_at, is_anonymous) SELECT ?, recipient_id, sender_id, 'recommendation', track_json, 0, created_at, is_anonymous FROM recommendations WHERE id = ?").bind(`recommendation:${id}`, id),
         ]);
       }
     } else if (route === "notifications/read") {
