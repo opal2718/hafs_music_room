@@ -5,7 +5,7 @@ import { useAppNavigation } from "./app-link";
 import { Check, Headphones, Info, LoaderCircle, Music2, RotateCcw, X } from "lucide-react";
 import { useApp } from "./app-provider";
 import { ScreenHeader } from "./mobile-ui";
-import { RoomScene } from "./room-scene";
+import { RoomScene, LoungeChair } from "./room-scene";
 import { DEFAULT_ROOM, type RoomConfig, type Track } from "@/lib/types";
 
 type DecoCategory = "wall" | "floor" | "poster" | "chair" | "shelf" | "rug" | "music";
@@ -149,7 +149,7 @@ function ItemPreview({ category, option }: { category: Exclude<DecoCategory, "mu
       {category === "wall" && <><path d="M12 22 50 5l38 17v39L50 78 12 61Z" fill={option.color} /><path d="M50 5v40L12 61m38-16 38 16" fill="none" stroke="#776653" strokeOpacity=".2" /><path d="m12 61 38-16 38 16-38 17Z" fill="#b59874" /><rect x="27" y="29" width="12" height="17" fill="#f7f0df" transform="skewY(-25)" /></>}
       {category === "floor" && <><path d="M8 36 50 14l42 22v13L50 72 8 49Z" fill={option.color} /><path d="m8 36 42 23 42-23m-74-5 42 23m-30-29 42 23m-30-29 42 23" stroke="#493727" strokeOpacity=".25" fill="none" /><path d="M50 59v13" stroke="#493727" strokeOpacity=".25" /></>}
       {category === "rug" && <><path d="m8 43 42-24 42 24-42 24Z" fill={option.color} stroke="#9b8b70" strokeWidth="1" /><path d="m19 43 31-17 31 17-31 17Z" fill="none" stroke="#fff9ed" strokeWidth="2" opacity=".6" /><path d="m8 43-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2m9 1-4 2" stroke="#a59479" strokeWidth="1" /></>}
-      {category === "chair" && <><ellipse cx="51" cy="68" rx="29" ry="6" fill="#5c4733" opacity=".1" /><path d="M28 49v15m40-15v15" stroke="#6e513b" strokeWidth="3" /><path d="m26 39 24-12 27 14-27 15Z" fill={option.color} /><path d="m50 56 27-15v17L50 72 26 58V41Z" fill={option.color} stroke="#5d4937" strokeWidth="1" /><path d="M50 19 62 14l20 11v34l-11 6-21-12Z" fill={option.color} stroke="#5d4937" strokeWidth="1.2" /><path d="m51 20 20 11v32L51 53Z" fill="#ffffff" opacity=".16" /><path d="m20 37 9-5 12 6v23l-9 5-12-7Z" fill={option.color} stroke="#5d4937" strokeWidth="1.2" /><path d="m53 54 23-12 10 6-24 12Z" fill={option.color} stroke="#5d4937" strokeWidth="1.2" /></>}
+      {category === "chair" && <><ellipse cx="48" cy="70" rx="32" ry="5" fill="#5c4733" opacity=".1" /><g transform="translate(15 9) scale(.47) translate(-506 -356)"><LoungeChair fill={option.color} /></g></>}
     </svg>
   </span>;
 }

@@ -55,6 +55,29 @@ function Poster({ slot, track, frame, onClick, small = false }: { slot: number; 
   </g>;
 }
 
+export function LoungeChair({ fill }: { fill: string }) {
+  const chair = fill;
+  return <g strokeLinecap="round" strokeLinejoin="round">
+    {/* Short feet sit under the upholstered base. */}
+    <path d="m523 442-3 20m56 0v17m47-48 3 18" fill="none" stroke="#634b38" strokeWidth="5" />
+    {/* Backrest: a single soft silhouette with a shallow inset cushion. */}
+    <path d="M553 373q0-9 10-13l7-3q7-3 14 1l48 24q9 5 9 16v41q0 8-8 12l-9 4-66-33Z" fill={shade(chair, -13)} stroke={shade(chair, -32)} strokeWidth="1.8" />
+    <path d="M554 375q0-9 9-5l53 27q9 5 9 15v34l-63-31q-8-4-8-13Z" fill={shade(chair, 17)} stroke={shade(chair, -20)} strokeWidth="1.6" />
+    <path d="m567 381 43 22q5 3 5 9v17" fill="none" stroke={shade(chair, 37)} strokeWidth="2" opacity=".55" />
+    {/* Rounded front apron, shaded right side, and seat cushion. */}
+    <path d="M510 411q0-7 8-10l48-24 65 32v26q0 8-8 12l-42 22q-8 4-16 0l-47-24q-8-4-8-12Z" fill={chair} stroke={shade(chair, -30)} strokeWidth="1.8" />
+    <path d="M575 439l56-28v24q0 8-8 12l-42 22q-3 2-6 2Z" fill={shade(chair, -12)} />
+    <path d="m520 406 43-21q6-3 12 0l44 22q8 4 0 9l-41 21q-7 4-14 0l-44-22q-8-4 0-9Z" fill={shade(chair, 30)} stroke={shade(chair, -19)} strokeWidth="1.6" />
+    <path d="m521 417 43 22q7 4 14 0l40-20" fill="none" stroke={shade(chair, -23)} strokeWidth="1" opacity=".5" />
+    {/* The far arm has a padded cap rather than a sharp plank. */}
+    <path d="m589 418 34-17q7-3 14 1l3 2q5 3 5 10v19q0 6-6 9l-35 18v-25Z" fill={shade(chair, -5)} stroke={shade(chair, -29)} strokeWidth="1.8" />
+    <path d="m589 418 34-17q7-3 14 1l3 2q6 4-1 8l-35 18q-6 3-12-1l-3-2q-7-5 0-9Z" fill={shade(chair, 23)} stroke={shade(chair, -22)} strokeWidth="1.5" />
+    {/* The near arm is lower, leaving the resting hands and legs readable. */}
+    <path d="M506 401q0-5 6-8l5-2q5-2 10 1l10 5q5 3 5 9v27q0 6-6 9l-5 2-19-10q-6-3-6-9Z" fill={shade(chair, 3)} stroke={shade(chair, -29)} strokeWidth="1.8" />
+    <path d="m511 395 6-3q5-2 10 1l10 5q6 4 0 7l-6 3q-5 2-10-1l-10-5q-6-4 0-7Z" fill={shade(chair, 28)} stroke={shade(chair, -21)} strokeWidth="1.4" />
+  </g>;
+}
+
 export function RoomScene({ room = {}, tracks = [], compact = false, onSlotClick, className }: RoomSceneProps) {
   const id = `room${useId().replace(/:/g, "")}`;
   const wall = color(room.wall, "#eee5d6");
@@ -186,38 +209,34 @@ export function RoomScene({ room = {}, tracks = [], compact = false, onSlotClick
       </g>
       {Array.from({ length: 12 }, (_, index) => <path key={`fringe${index}`} d={`m${341 + index * 14} ${465 + index * 7} -5 4m${551 + index * 14} ${365 + index * 7} 5-2`} stroke={shade(rug, -12)} strokeWidth="1.5" />)}
 
-      {/* Armchair, soft seat, and hand-drawn little listener. */}
-      <ellipse cx="566" cy="465" rx="76" ry="25" fill="#6e513b" opacity=".17" filter={`url(#${id}-soft)`} />
-      <path d="m520 448-3 23 8 4 4-25m89-21 0 25 8-4 0-25m-65 42 0 22 8 4 2-24" fill="#5b4433" />
-      <path d="m520 412 56-28 62 31-60 32Z" fill={shade(chair, 28)} stroke={shade(chair, -26)} strokeWidth="2" />
-      <path d="m520 412 58 30 60-28v33l-60 31-58-31Z" fill={chair} stroke={shade(chair, -25)} strokeWidth="2" />
-      <path d="m578 441 60-27v33l-60 31Z" fill={shade(chair, -14)} />
-      <path d="m575 371 18-8 49 25v61l-17 8-50-27Z" fill={shade(chair, -15)} stroke={shade(chair, -28)} strokeWidth="2" strokeLinejoin="round" />
-      <path d="m575 371 49 25v59l-49-25Z" fill={shade(chair, 11)} />
-      <path d="m585 379 30 16v42l-30-16Z" fill={shade(chair, 19)} opacity=".65" />
-      <path d="m510 400 13-7 21 12v43l-13 7-21-12Z" fill={chair} stroke={shade(chair, -25)} strokeWidth="2" />
-      <path d="m510 400 21 11 13-6-21-12Z" fill={shade(chair, 26)} />
-      <path d="m585 433 43-21 14 7-44 23Z" fill={shade(chair, 24)} stroke={shade(chair, -19)} />
+      {/* A rounded lounge chair and a little listener drawn with four continuous limb strokes. */}
+      <ellipse cx="570" cy="466" rx="76" ry="23" fill="#6e513b" opacity=".14" filter={`url(#${id}-soft)`} />
+      <LoungeChair fill={chair} />
 
-      <g stroke="#655c4a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d="m542 397-13 24-20 4m42-24 14 24-9 19" fill="none" strokeWidth="8" />
-        <path d="m541 397-12 22-21 4m42-22 15 24-10 18" fill="none" stroke="#fff6e4" strokeWidth="5" />
-        <path d="m537 373-5 29q15 12 30 4l-4-34Z" fill="#f9f2df" />
-        <path d="m537 379-13 16-7-1m43-14 12 18 9 1" fill="none" strokeWidth="3.5" />
-        <path d="m537 379-13 16-7-1m43-14 12 18 9 1" fill="none" stroke="#f9f2df" strokeWidth="1.8" />
-        <path d="M548 373v-10" fill="none" stroke="#f9f2df" strokeWidth="7" />
-        <circle cx="550" cy="343" r="28" fill={`url(#${id}-head)`} strokeWidth="2" />
-        <path d="m538 343 0 2m8-2v2" strokeWidth="2.5" />
-        <path d="M537 352q4 3 8 0" fill="none" strokeWidth="1.4" />
-        <ellipse cx="532" cy="350" rx="3" ry="1.5" fill="#d8ad92" stroke="none" opacity=".6" />
+      <g transform="translate(12 6)">
+        <g stroke="#6b604f" strokeLinecap="round" strokeLinejoin="round">
+          {/* Each arm and leg is one unbroken curve, without outlined joints or separate hands. */}
+          <g fill="none" strokeWidth="3.2">
+            <path d="M545 405C531 413 527 434 522 449" />
+            <path d="M558 409C550 423 547 443 549 457" />
+          </g>
+          <path d="M540 377q-5 9-5 24 13 13 31 5l-6-29q-10-7-20 0Z" fill="#faf3e3" strokeWidth="1.8" />
+          <path d="M540 381C531 385 530 394 523 398" fill="none" strokeWidth="3" />
+          <path d="M560 382C570 393 578 407 589 413" fill="none" strokeWidth="3" />
+          <path d="M548 373v-9" fill="none" stroke="#faf3e3" strokeWidth="7" />
+          <circle cx="550" cy="343" r="28" fill={`url(#${id}-head)`} strokeWidth="1.8" />
+          <path d="m538 343 0 2m8-2v2" strokeWidth="2.5" />
+          <path d="M537 352q4 3 8 0" fill="none" strokeWidth="1.4" />
+          <ellipse cx="532" cy="350" rx="3" ry="1.5" fill="#d8ad92" stroke="none" opacity=".6" />
+        </g>
+        {(accessory === "headphones" || accessory === "earphones") && <g>
+          <path d="M522 345v-8a28 28 0 0 1 56 0v8" fill="none" stroke="#5d6558" strokeWidth="6" />
+          <path d="M525 342v-6a25 25 0 0 1 50 0v5" fill="none" stroke="#858b77" strokeWidth="2" />
+          <rect x="517" y="337" width="10" height="17" rx="4" fill="#626b5e" transform="rotate(4 522 345)" /><rect x="573" y="337" width="10" height="17" rx="4" fill="#626b5e" transform="rotate(-4 578 345)" />
+          <rect x="519" y="340" width="3" height="10" rx="1.5" fill="#a8ad96" /><path d="M580 352q8 24-8 34" fill="none" stroke="#5d6558" strokeWidth="1.5" />
+        </g>}
+        {(accessory === "hat" || accessory === "beret") && <g><path d="M523 326q8-23 33-17 21 3 21 21Z" fill="#8b6850" stroke="#6f513c" strokeWidth="1.5" /><ellipse cx="550" cy="328" rx="33" ry="6" fill="#9d785a" transform="rotate(4 550 328)" /><path d="m553 309 3-6" stroke="#6f513c" strokeWidth="3" strokeLinecap="round" /></g>}
       </g>
-      {(accessory === "headphones" || accessory === "earphones") && <g>
-        <path d="M522 345v-8a28 28 0 0 1 56 0v8" fill="none" stroke="#5d6558" strokeWidth="6" />
-        <path d="M525 342v-6a25 25 0 0 1 50 0v5" fill="none" stroke="#858b77" strokeWidth="2" />
-        <rect x="517" y="337" width="10" height="17" rx="4" fill="#626b5e" transform="rotate(4 522 345)" /><rect x="573" y="337" width="10" height="17" rx="4" fill="#626b5e" transform="rotate(-4 578 345)" />
-        <rect x="519" y="340" width="3" height="10" rx="1.5" fill="#a8ad96" /><path d="M580 352q8 24-8 34" fill="none" stroke="#5d6558" strokeWidth="1.5" />
-      </g>}
-      {(accessory === "hat" || accessory === "beret") && <g><path d="M523 326q8-23 33-17 21 3 21 21Z" fill="#8b6850" stroke="#6f513c" strokeWidth="1.5" /><ellipse cx="550" cy="328" rx="33" ry="6" fill="#9d785a" transform="rotate(4 550 328)" /><path d="m553 309 3-6" stroke="#6f513c" strokeWidth="3" strokeLinecap="round" /></g>}
 
       {/* Front-left potted plant. */}
       <ellipse cx="208" cy="454" rx="35" ry="12" fill="#5c513b" opacity=".13" />
