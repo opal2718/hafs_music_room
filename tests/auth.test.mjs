@@ -121,7 +121,11 @@ test("authenticated session checks return no user data and never call Apple", as
     [{ CATALOG_RELAY_URL: "https://catalog.vercel.app/api/catalog" }, "browser"],
     [{ CATALOG_RELAY_SECRET: "fake-test-secret" }, "browser"],
     [{ CATALOG_RELAY_URL: "https://catalog.vercel.app/api/catalog", CATALOG_RELAY_SECRET: "fake-test-secret" }, "relay"],
+    [{ CATALOG_TRANSPORT: "browser", CATALOG_RELAY_URL: "https://paused.vercel.app/api/catalog", CATALOG_RELAY_SECRET: "fake-test-secret" }, "browser"],
+    [{ CATALOG_TRANSPORT: "browser", CATALOG_RELAY_URL: "invalid-old-url", CATALOG_RELAY_SECRET: "short" }, "browser"],
+    [{ CATALOG_TRANSPORT: "relay", CATALOG_RELAY_URL: "https://catalog.vercel.app/api/catalog", CATALOG_RELAY_SECRET: "fake-test-secret" }, "relay"],
   ]) {
+    delete globalThis[key].CATALOG_TRANSPORT;
     delete globalThis[key].CATALOG_RELAY_URL;
     delete globalThis[key].CATALOG_RELAY_SECRET;
     Object.assign(globalThis[key], config);
@@ -130,4 +134,43 @@ test("authenticated session checks return no user data and never call Apple", as
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.deepEqual(await response.json(), { authenticated: true, catalogTransport: transport });
   }
+});
+
+test("explicit browser mode ignores stale Vercel settings in session, search and lookup routes", async t => {
+  const db = await database(t);
+  const key = `__myroomPausedRelay${instance++}`;
+  globalThis[key] = { DB: db.binding, CATALOG_TRANSPORT: "browser", CATALOG_RELAY_URL: "https://paused.vercel.app/api/catalog", CATALOG_RELAY_SECRET: "test-only-secret" };
+  t.after(() => { delete globalThis[key]; });
+  const envUrl = dataModule(`export const env = globalThis[${JSON.stringify(key)}];`);
+  const catalogUrl = dataModule(`
+    export class CatalogError extends Error {}
+    export async function searchCatalog(query, options) {
+      if (options.request) throw new Error("unexpected relay transport");
+      if (query !== "artist") throw new Error("lost query");
+      return [];
+    }
+    export async function lookupTrack(id, options) {
+      if (options.request) throw new Error("unexpected relay transport");
+      return { id, title: "A song", artist: "An artist", album: "", seed: 1 };
+    }
+  `);
+  const relayUrl = dataModule('export function catalogRelay() { throw new Error("paused Vercel relay must not be configured or called"); }');
+  const typesUrl = dataModule('export const DEFAULT_ROOM = {};');
+  const server = await import(sourceModule("server", { "cloudflare:workers": envUrl, "./catalog": catalogUrl, "./catalog-relay": relayUrl, "./session": sessionUrl, "./types": typesUrl }));
+  const sessionResponse = await server.handleApi(request("/api/session", validToken), ["session"]);
+  assert.deepEqual(await sessionResponse.json(), { authenticated: true, catalogTransport: "browser" });
+  const searchResponse = await server.handleApi(request("/api/search?q=artist", validToken), ["search"]);
+  assert.equal(searchResponse.status, 200);
+  assert.deepEqual(await searchResponse.json(), { tracks: [] });
+  const lookupResponse = await server.handleApi(request("/api/tracks/apple%3A123", validToken), ["tracks", "apple%3A123"]);
+  assert.equal(lookupResponse.status, 200);
+  assert.equal((await lookupResponse.json()).track.id, "apple:123");
+  for (const path of [["session"], ["search"], ["tracks", "apple%3A123"]]) {
+    assert.equal((await server.handleApi(request(`/api/${path.join("/")}`), path)).status, 401);
+  }
+});
+
+test("production deployment defaults to the browser transport", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  assert.equal(config.vars.CATALOG_TRANSPORT, "browser");
 });

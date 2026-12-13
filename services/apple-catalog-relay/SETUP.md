@@ -2,7 +2,7 @@
 
 Cloudflare 앱과 DB는 그대로 두고 음악 검색 요청만 별도 Vercel Node 함수에서 보냅니다. Apple 개발자 계정이나 음악 API 키는 쓰지 않습니다. **Vercel에서도 Apple의 429 제한이 발생할 수 있어, 새 호스팅만으로 해결을 보장하지 않습니다.**
 
-설정을 마치기 전에는 브라우저가 Apple에 직접 연결하는 현재 방식이 유지됩니다. 중계 연결 코드를 포함한 앱은 Cloudflare에 아래 두 환경 변수가 모두 설정되어 있을 때만 중계 방식을 선택합니다. 이 준비물은 아직 실제 Vercel 배포로 검증되지 않았습니다.
+설정을 마치기 전에는 브라우저가 Apple에 직접 연결하는 현재 방식이 유지됩니다. 현재 앱의 배포 기본값은 `CATALOG_TRANSPORT=browser`이며 Vercel을 사용하지 않습니다. 중계를 사용하려면 Cloudflare의 `CATALOG_TRANSPORT`를 `relay`로 설정하고 아래 두 환경 변수를 모두 등록해야 합니다. 이 준비물은 아직 실제 Vercel 배포로 검증되지 않았습니다.
 
 ## 1. Vercel 프로젝트 준비
 
@@ -28,7 +28,7 @@ Cloudflare 앱과 DB는 그대로 두고 음악 검색 요청만 별도 Vercel N
 
 5. Cloudflare 변경을 **Deploy**합니다. 앱의 중계 연결 코드도 배포된 상태여야 합니다. 기존 Google 로그인 설정과 D1 DB 설정은 이 서버에 복사하지 않습니다.
 
-두 값이 모두 준비되면 앱의 세션 확인 응답(`/api/session`)은 `catalogTransport: "relay"`를 전달합니다. 이때 검색 경로는 **브라우저 → 앱의 API → Vercel → Apple**이며, 중계 오류가 나도 브라우저 JSONP로 다시 시도하지 않습니다. Cloudflare는 Vercel만 호출하고 Apple에 직접 검색 요청을 보내지 않습니다. URL이나 비밀값 중 하나라도 없으면 브라우저 직접 검색 방식이 유지됩니다.
+`CATALOG_TRANSPORT=browser`가 아닌 상태에서 두 값이 모두 준비되면 앱의 세션 확인 응답(`/api/session`)은 `catalogTransport: "relay"`를 전달합니다. 이때 검색 경로는 **브라우저 → 앱의 API → Vercel → Apple**이며, 중계 오류가 나도 브라우저 JSONP로 다시 시도하지 않습니다. Cloudflare는 Vercel만 호출하고 Apple에 직접 검색 요청을 보내지 않습니다. URL이나 비밀값 중 하나라도 없으면 브라우저 직접 검색 방식이 유지됩니다.
 
 Vercel의 Production 도메인이 별도 Vercel 로그인 보호를 요구한다면 Cloudflare 서버 호출도 차단됩니다. **Settings → Deployment Protection**에서 Production 도메인이 추가 로그인 없이 요청을 받을 수 있는지 확인하세요. 이 API 자체는 모든 요청에 위의 Bearer 비밀값을 요구합니다. Preview 배포의 보호 설정을 변경할 필요는 없습니다.
 
@@ -37,7 +37,8 @@ Vercel의 Production 도메인이 별도 Vercel 로그인 보호를 요구한다
 - `/api/catalog`를 주소창에서 열었을 때는 인증되지 않아 **401**이 나오는 것이 정상입니다. 설정이 누락되면 **503 / RELAY_NOT_CONFIGURED**입니다. 이 확인은 Apple을 호출하지 않습니다.
 - 실제 앱에서 로그인 후 화면을 새로고침하고 음악 한 곡을 검색합니다. 정상 결과, 앨범 표지, 저장을 확인하고 문제가 있던 iPhone Safari에서도 확인합니다. 연결 설정이 올바른지는 로그인 상태의 `/api/session` 응답에 `catalogTransport: "relay"`가 있는지로 확인할 수 있습니다. 이 응답에는 비밀값이 포함되지 않습니다.
 - **429 / APPLE_RATE_LIMITED**는 이 서버에서도 Apple이 제한한 상태입니다. `Retry-After` 동안 기다리며, 새 중계 서버를 계속 추가하거나 반복 검색하지 않습니다.
-- 중계를 중단하려면 Cloudflare에서 `CATALOG_RELAY_URL`과 `CATALOG_RELAY_SECRET`을 삭제하고 Deploy한 뒤 앱을 새로고침합니다. 브라우저 직접 검색 방식으로 돌아갑니다.
+- 새 코드에서는 Cloudflare의 `CATALOG_TRANSPORT=browser` 설정으로 중계를 명시적으로 끌 수 있습니다. URL·비밀값이 남아 있어도 중계 서버에 요청하지 않습니다.
+- 기존 배포에서도 즉시 중계를 중단하려면 Cloudflare에서 `CATALOG_RELAY_URL`과 `CATALOG_RELAY_SECRET`을 삭제하고 Deploy한 뒤 앱을 새로고침합니다. 브라우저 직접 검색 방식으로 돌아갑니다.
 
 ## 서버 동작과 한계
 

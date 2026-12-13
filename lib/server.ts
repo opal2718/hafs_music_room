@@ -30,8 +30,15 @@ function clientId(): string | null {
 function catalogConfig() {
   return env as Cloudflare.Env & { CATALOG_RELAY_URL?: string; CATALOG_RELAY_SECRET?: string };
 }
+function catalogTransport(): "browser" | "relay" {
+  const config = catalogConfig();
+  if (config.CATALOG_TRANSPORT === "browser") return "browser";
+  return config.CATALOG_RELAY_URL && config.CATALOG_RELAY_SECRET ? "relay" : "browser";
+}
 function catalogOptions() {
   const config = catalogConfig();
+  // The explicit browser mode also prevents stale relay settings from being used by API routes.
+  if (config.CATALOG_TRANSPORT === "browser") return {};
   return { request: catalogRelay(config.CATALOG_RELAY_URL, config.CATALOG_RELAY_SECRET) };
 }
 function parse<T>(value: string, fallback: T): T { try { return JSON.parse(value) as T; } catch { return fallback; } }
@@ -184,8 +191,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       if (route === "bootstrap") return await bootstrap(request);
       const user = await requireUser(request);
       if (route === "session") {
-        const config = catalogConfig();
-        return response({ authenticated: true, catalogTransport: config.CATALOG_RELAY_URL && config.CATALOG_RELAY_SECRET ? "relay" : "browser" });
+        return response({ authenticated: true, catalogTransport: catalogTransport() });
       }
       if (route === "search") return response({ tracks: await searchCatalog(url.searchParams.get("q") ?? "", catalogOptions()) });
       if (path[0] === "tracks") {

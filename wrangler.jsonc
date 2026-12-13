@@ -19,5 +19,8 @@
       "database_id": "1a940b19-e59b-4b39-a5e9-e82e00d5aec0",
       "migrations_dir": "./drizzle"
     }
-  ]
+  ],
+  "vars": {
+    "CATALOG_TRANSPORT": "browser"
+  }
 }
